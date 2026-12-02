@@ -1,0 +1,19 @@
+# Java
+purchase-request-app/target/
+*.class
+
+# React
+purchase-request-app/procurement-frontend/node_modules/
+purchase-request-app/procurement-frontend/dist/
+
+# IDE
+.idea/
+.vscode/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
