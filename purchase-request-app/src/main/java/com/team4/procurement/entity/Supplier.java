@@ -12,6 +12,7 @@ import jakarta.persistence.PreUpdate;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
 
 import java.time.LocalDateTime;
 
@@ -34,6 +35,10 @@ public class Supplier {
     private String email;
 
     @NotBlank(message = "Phone cannot be empty")
+    @Pattern(
+        regexp = "^(?:(?:\\+91|91)[ -]?)?[6-9][0-9]{9}$",
+        message = "Enter a valid Indian mobile number"
+    )
     private String phone;
 
     @NotBlank(message = "Address cannot be empty")

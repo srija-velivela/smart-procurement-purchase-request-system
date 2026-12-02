@@ -534,7 +534,14 @@ const menuItems = roleMenus[currentUser?.role] || []
       setSupplierError('Please enter a valid email address.')
       return
     }
+    const indianPhonePattern = /^(?:(?:\+91|91)[ -]?)?[6-9][0-9]{9}$/
 
+    if (!indianPhonePattern.test(payload.phone)) {
+      setSupplierError(
+        'Enter a valid Indian mobile number (10 digits, optionally with +91).'
+      )
+      return
+    }
     try {
       const response = await fetch(
         editingSupplierId
@@ -1724,8 +1731,16 @@ const menuItems = roleMenus[currentUser?.role] || []
                           name="phone"
                           value={supplierForm.phone}
                           onChange={handleSupplierChange}
+                          placeholder="e.g. 9876543210 or +919876543210"
+                          pattern="^(?:(?:\+91|91)[ -]?)?[6-9][0-9]{9}$"
+                          title="Enter a valid mobile number."
+                          maxLength={15}
+                          autoComplete="tel"
                           required
                         />
+                        <small className="field-hint">
+                          Enter a 10-digit Indian mobile number. +91 is optional.
+                        </small>
                       </div>
 
                       <div className="form-field">
