@@ -1,7 +1,11 @@
 
 package com.team4.procurement.service;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -9,8 +13,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.team4.procurement.PurchaseRequestNotFoundException;
+import com.team4.procurement.entity.Approval;
 import com.team4.procurement.entity.PurchaseRequest;
 import com.team4.procurement.entity.User;
+import com.team4.procurement.repository.ApprovalRepository;
 import com.team4.procurement.repository.PurchaseRequestRepository;
 import com.team4.procurement.repository.UserRepository;
 
@@ -19,13 +25,16 @@ public class PurchaseRequestService {
 
     private final PurchaseRequestRepository repository;
     private final UserRepository userRepository;
+    private final ApprovalRepository approvalRepository;
 
     public PurchaseRequestService(
             PurchaseRequestRepository repository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            ApprovalRepository approvalRepository) {
 
         this.repository = repository;
         this.userRepository = userRepository;
+        this.approvalRepository = approvalRepository;
     }
 
     private User getActiveUser(String email) {
@@ -43,6 +52,72 @@ public class PurchaseRequestService {
         }
 
         return user;
+    }
+
+    // Check whether the Procurement Manager has already
+    // made a decision on this request.
+    private boolean hasProcurementManagerDecision(Long requestId) {
+
+        List<Approval> history =
+                approvalRepository.findByRequestIdOrderByActionAtAsc(
+                        requestId
+                );
+
+        return history.stream().anyMatch(approval ->
+                "PROCUREMENT_MANAGER".equals(
+                        approval.getApproverRole()
+                )
+        );
+    }
+
+    // Return all requests that reached the Procurement Manager,
+    // including pending, approved and rejected requests.
+    private List<PurchaseRequest> getProcurementManagerRequests() {
+
+        Map<Long, PurchaseRequest> requests = new LinkedHashMap<>();
+
+        // Requests currently waiting for Procurement Manager approval.
+        List<PurchaseRequest> pendingRequests =
+                repository.findByApprovalStage("PROCUREMENT_MANAGER");
+
+        for (PurchaseRequest request : pendingRequests) {
+            requests.put(request.getRequestId(), request);
+        }
+
+        // Find all decisions made by Procurement Managers.
+        List<Approval> procurementDecisions =
+                approvalRepository.findByApproverRole(
+                        "PROCUREMENT_MANAGER"
+                );
+
+        for (Approval approval : procurementDecisions) {
+
+            Long requestId = approval.getRequestId();
+
+            if (requestId == null || requests.containsKey(requestId)) {
+                continue;
+            }
+
+            repository.findById(requestId).ifPresent(request -> {
+
+                if ("COMPLETED".equals(request.getApprovalStage())) {
+                    requests.put(requestId, request);
+                }
+            });
+        }
+
+        List<PurchaseRequest> result =
+                new ArrayList<>(requests.values());
+
+        // Show the newest requests first.
+        result.sort(
+                Comparator.comparing(
+                        PurchaseRequest::getCreatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())
+                )
+        );
+
+        return result;
     }
 
     // Create a request using the logged-in user's identity.
@@ -109,9 +184,7 @@ public class PurchaseRequestService {
                 );
 
             case "PROCUREMENT_MANAGER":
-                return repository.findByApprovalStage(
-                        "PROCUREMENT_MANAGER"
-                );
+                return getProcurementManagerRequests();
 
             default:
                 throw new AccessDeniedException(
@@ -154,9 +227,17 @@ public class PurchaseRequestService {
                 break;
 
             case "PROCUREMENT_MANAGER":
-                allowed = "PROCUREMENT_MANAGER".equals(
-                        request.getApprovalStage()
-                );
+
+                // Can view requests awaiting procurement approval
+                // or requests on which they have already acted.
+                allowed =
+                        "PROCUREMENT_MANAGER".equals(
+                                request.getApprovalStage()
+                        ) ||
+                        ("COMPLETED".equals(
+                                request.getApprovalStage()
+                        ) && hasProcurementManagerDecision(requestId));
+
                 break;
 
             default:

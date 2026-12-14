@@ -1,7 +1,7 @@
 
 import { useState } from 'react'
 import './App.css'
-
+import AnalyticsPage from './AnalyticsPage'
 const emptyForm = {
   requesterName: '',
   department: '',
@@ -65,6 +65,30 @@ function App() {
   const [supplierStatusFilter, setSupplierStatusFilter] = useState('ALL')
   const [selectedSupplier, setSelectedSupplier] = useState(null)
 
+  // Supplier assignment (Procurement Manager only)
+  const [assignmentRequest, setAssignmentRequest] = useState(null)
+  const [assignmentSupplierId, setAssignmentSupplierId] = useState('')
+  const [assignmentHistory, setAssignmentHistory] = useState([])
+  const [assignmentLoading, setAssignmentLoading] = useState(false)
+  const [assignmentSaving, setAssignmentSaving] = useState(false)
+  const [assignmentError, setAssignmentError] = useState('')
+  const [assignmentMessage, setAssignmentMessage] = useState('')
+
+  // Purchase Order Management states
+  const [purchaseOrders, setPurchaseOrders] = useState([])
+  const [poLoading, setPoLoading] = useState(false)
+  const [poError, setPoError] = useState('')
+  const [poMessage, setPoMessage] = useState('')
+  const [poHistory, setPoHistory] = useState([])
+  const [selectedPO, setSelectedPO] = useState(null)
+  const [poHistoryLoading, setPoHistoryLoading] = useState(false)
+  const [poExpectedDeliveryDate, setPoExpectedDeliveryDate] = useState('')
+  const [poGenerateNotes, setPoGenerateNotes] = useState('')
+  const [poGenerateSaving, setPoGenerateSaving] = useState(false)
+  const [poStatusComments, setPoStatusComments] = useState('')
+  const [poStatusSavingId, setPoStatusSavingId] = useState(null)
+  const [poGeneratedModal, setPoGeneratedModal] = useState(null)
+
   // User management states (Admin only)
   const emptyUserForm = {
     fullName: '',
@@ -95,35 +119,60 @@ function App() {
   // Employee request tracking states
   const [trackingRequest, setTrackingRequest] = useState(null)
   const [trackingHistory, setTrackingHistory] = useState([])
+  const [trackingPO, setTrackingPO] = useState(null)
+  const [trackingPOHistory, setTrackingPOHistory] = useState([])
+  const [trackingAssignment, setTrackingAssignment] = useState(null)
+  const [poDraftRequest, setPoDraftRequest] = useState(null)
+  const [poDraftAssignment, setPoDraftAssignment] = useState(null)
   const [trackingLoading, setTrackingLoading] = useState(false)
   const [trackingError, setTrackingError] = useState('')
+  // Help and support states
+  const emptySupportForm = { subject: '', category: '', description: '' }
+  const [supportQueries, setSupportQueries] = useState([])
+  const [supportForm, setSupportForm] = useState(emptySupportForm)
+  const [supportResponseForms, setSupportResponseForms] = useState({})
+  const [selectedSupportQueryId, setSelectedSupportQueryId] = useState(null)
+  const [supportSavingId, setSupportSavingId] = useState(null)
+  const [supportLoading, setSupportLoading] = useState(false)
+  const [supportSubmitting, setSupportSubmitting] = useState(false)
+  const [supportError, setSupportError] = useState('')
+  const [supportMessage, setSupportMessage] = useState('')
   const roleMenus = {
     ADMIN: [
       { name: 'Dashboard', icon: '▦' },
+      { name: 'Analytics', icon: '▥' },
       { name: 'Purchase Requests', icon: '▤' },
+      { name: 'Purchase Orders', icon: '▣' },
       { name: 'Suppliers', icon: '♧' },
       { name: 'Approvals', label: 'Request Tracking', icon: '◷' },
-      { name: 'User Management', icon: '♙' }
+      { name: 'User Management', icon: '♙' },
+      { name: 'Help', icon: '?' }
     ],
 
     EMPLOYEE: [
       { name: 'Dashboard', icon: '▦' },
       { name: 'Create Request', icon: '＋' },
       { name: 'Purchase Requests', label: 'My Requests', icon: '▤' },
-      { name: 'Track Requests', icon: '◷' }
+      { name: 'Track Requests', icon: '◷' },
+      { name: 'Help', icon: '?' }
     ],
 
     DEPARTMENT_MANAGER: [
       { name: 'Dashboard', icon: '▦' },
       { name: 'Purchase Requests', label: 'Department Requests', icon: '▤' },
-      { name: 'Approvals', icon: '✓' }
+      { name: 'Approvals', icon: '✓' },
+      { name: 'Track Requests', icon: '◷' },
+      { name: 'Help', icon: '?' }
     ],
 
     PROCUREMENT_MANAGER: [
       { name: 'Dashboard', icon: '▦' },
+      { name: 'Analytics', icon: '▥' },
       { name: 'Purchase Requests', label: 'Procurement Requests', icon: '▤' },
       { name: 'Suppliers', icon: '♧' },
-      { name: 'Approvals', icon: '✓' }
+      { name: 'Approvals', icon: '✓' },
+      { name: 'Purchase Orders', icon: '▣' },
+      { name: 'Help', icon: '?' }
     ]
   }
 
@@ -625,6 +674,168 @@ const menuItems = roleMenus[currentUser?.role] || []
     return matchesSearch && matchesStatus
   })
 
+  // SUPPLIER ASSIGNMENT (PROCUREMENT MANAGER ONLY)
+  async function loadAssignmentHistory(request) {
+    setAssignmentRequest(request)
+    setAssignmentHistory([])
+    setAssignmentError('')
+    setAssignmentSupplierId('')
+    setAssignmentLoading(true)
+    try {
+      const response = await fetch(
+        `/api/requests/${request.requestId}/supplier-assignments`,
+        { headers: { Authorization: authHeader } }
+      )
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      const data = await response.json()
+      setAssignmentHistory(Array.isArray(data) ? data : data ? [data] : [])
+    } catch (err) {
+      setAssignmentError(err.message || 'Unable to load supplier assignment history.')
+    } finally {
+      setAssignmentLoading(false)
+    }
+  }
+
+  async function submitSupplierAssignment(e) {
+    e.preventDefault()
+    if (!assignmentRequest || !assignmentSupplierId) {
+      setAssignmentError('Please select an active supplier.')
+      return
+    }
+    setAssignmentSaving(true)
+    setAssignmentError('')
+    setAssignmentMessage('')
+    try {
+      const response = await fetch(
+        `/api/requests/${assignmentRequest.requestId}/supplier-assignments`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: authHeader
+          },
+          body: JSON.stringify({ supplierId: Number(assignmentSupplierId) })
+        }
+      )
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setAssignmentMessage('Supplier assigned successfully to this purchase request.')
+      setAssignmentSupplierId('')
+      await loadAssignmentHistory(assignmentRequest)
+      setAssignmentMessage('Supplier assigned successfully to this purchase request.')
+      await loadRequests()
+    } catch (err) {
+      setAssignmentError(err.message || 'Unable to assign the supplier.')
+    } finally {
+      setAssignmentSaving(false)
+    }
+  }
+
+  const currentAssignment = assignmentHistory.find(item => item.active) || assignmentHistory[0] || null
+
+  // PURCHASE ORDER MANAGEMENT
+  const poStatusOrder = ['GENERATED', 'PLACED', 'ACKNOWLEDGED', 'SHIPPED', 'DELIVERED', 'COMPLETED']
+
+  async function loadPurchaseOrders() {
+    setPoLoading(true)
+    setPoError('')
+    try {
+      const response = await fetch('/api/purchase-orders', {
+        headers: { Authorization: authHeader }
+      })
+      if (response.status === 401) {
+        handleLogout()
+        return
+      }
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      const data = await response.json()
+      setPurchaseOrders(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setPoError(err.message || 'Unable to load purchase orders.')
+    } finally {
+      setPoLoading(false)
+    }
+  }
+
+  async function generatePurchaseOrder(requestId) {
+    setPoGenerateSaving(true)
+    setPoError('')
+    setPoMessage('')
+    try {
+      const payload = {
+        expectedDeliveryDate: poExpectedDeliveryDate || null,
+        notes: poGenerateNotes.trim() || null
+      }
+      const response = await fetch(`/api/purchase-orders/requests/${requestId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify(payload)
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      const created = await response.json()
+      setPoMessage(`Purchase order ${created.poNumber} generated successfully.`)
+      setPoGeneratedModal(created)
+      setPoExpectedDeliveryDate('')
+      setPoGenerateNotes('')
+      setPoDraftRequest(null)
+      setPoDraftAssignment(null)
+      await loadPurchaseOrders()
+      await loadRequests()
+    } catch (err) {
+      setPoError(err.message || 'Unable to generate the purchase order.')
+    } finally {
+      setPoGenerateSaving(false)
+    }
+  }
+
+  async function loadPOHistory(po) {
+    setSelectedPO(po)
+    setPoHistory([])
+    setPoHistoryLoading(true)
+    setPoError('')
+    try {
+      const response = await fetch(`/api/purchase-orders/${po.purchaseOrderId}/history`, {
+        headers: { Authorization: authHeader }
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      const data = await response.json()
+      setPoHistory(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setPoError(err.message || 'Unable to load purchase order history.')
+    } finally {
+      setPoHistoryLoading(false)
+    }
+  }
+
+  async function advancePurchaseOrder(po) {
+    const currentIndex = poStatusOrder.indexOf(po.status)
+    const nextStatus = poStatusOrder[currentIndex + 1]
+    if (!nextStatus) return
+    setPoStatusSavingId(po.purchaseOrderId)
+    setPoError('')
+    setPoMessage('')
+    try {
+      const response = await fetch(`/api/purchase-orders/${po.purchaseOrderId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ status: nextStatus, comments: poStatusComments.trim() || null })
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setPoMessage(`${po.poNumber} moved to ${nextStatus}.`)
+      setPoStatusComments('')
+      await loadPurchaseOrders()
+      if (selectedPO?.purchaseOrderId === po.purchaseOrderId) {
+        const refreshed = await response.json().catch(() => null)
+        if (refreshed) await loadPOHistory(refreshed)
+      } else if (trackingPO?.purchaseOrderId === po.purchaseOrderId && trackingRequest) {
+        await loadTrackingDetails(trackingRequest)
+      }
+    } catch (err) {
+      setPoError(err.message || 'Unable to update purchase order status.')
+    } finally {
+      setPoStatusSavingId(null)
+    }
+  }
+
   // USER MANAGEMENT (ADMIN ONLY)
   async function loadUsers() {
     try {
@@ -796,6 +1007,111 @@ const menuItems = roleMenus[currentUser?.role] || []
 
     return matchesSearch && matchesRole && matchesStatus
   })
+
+  // HELP AND SUPPORT
+  async function loadSupportQueries() {
+    setSupportLoading(true)
+    setSupportError('')
+    try {
+      const response = await fetch('/api/support-queries', {
+        headers: { Authorization: authHeader }
+      })
+      if (response.status === 401) {
+        handleLogout()
+        return
+      }
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      const data = await response.json()
+      setSupportQueries(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setSupportError(err.message || 'Unable to load support queries.')
+    } finally {
+      setSupportLoading(false)
+    }
+  }
+
+  async function submitSupportQuery(e) {
+    e.preventDefault()
+    setSupportError('')
+    setSupportMessage('')
+    const payload = {
+      subject: supportForm.subject.trim(),
+      category: supportForm.category,
+      description: supportForm.description.trim()
+    }
+    if (!payload.subject || !payload.category || !payload.description) {
+      setSupportError('Please complete all fields.')
+      return
+    }
+    setSupportSubmitting(true)
+    try {
+      const response = await fetch('/api/support-queries', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authHeader
+        },
+        body: JSON.stringify(payload)
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setSupportForm(emptySupportForm)
+      setSupportMessage('Your query has been submitted successfully.')
+      await loadSupportQueries()
+    } catch (err) {
+      setSupportError(err.message || 'Unable to submit your query.')
+    } finally {
+      setSupportSubmitting(false)
+    }
+  }
+
+  async function submitSupportResponse(query) {
+    const form = supportResponseForms[query.queryId] || {
+      adminResponse: query.adminResponse || '',
+      status: query.status || 'OPEN'
+    }
+    if (form.status === 'RESOLVED' && !form.adminResponse.trim()) {
+      setSupportError('Add a reply before marking this query as resolved.')
+      return
+    }
+    setSupportError('')
+    setSupportMessage('')
+    setSupportSavingId(query.queryId)
+    try {
+      const response = await fetch(
+        `/api/support-queries/${query.queryId}/response`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: authHeader
+          },
+          body: JSON.stringify({
+            adminResponse: form.adminResponse.trim(),
+            status: form.status
+          })
+        }
+      )
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setSupportMessage(`Changes to query #${query.queryId} were saved.`)
+      setSelectedSupportQueryId(null)
+      await loadSupportQueries()
+    } catch (err) {
+      setSupportError(err.message || 'Unable to save the query changes.')
+    } finally {
+      setSupportSavingId(null)
+    }
+  }
+
+  function updateSupportResponseForm(queryId, field, value) {
+    setSupportResponseForms(previous => ({
+      ...previous,
+      [queryId]: {
+        ...(previous[queryId] || {}),
+        [field]: value
+      }
+    }))
+  }
+
   // APPROVAL MANAGEMENT
   async function submitApprovalDecision() {
     if (!decisionModal) return
@@ -891,6 +1207,31 @@ const menuItems = roleMenus[currentUser?.role] || []
 
       const data = await response.json()
       setTrackingHistory(Array.isArray(data) ? data : [])
+
+      const [poResponse, assignmentResponse] = await Promise.all([
+        fetch('/api/purchase-orders', { headers: { Authorization: authHeader } }),
+        fetch(`/api/requests/${request.requestId}/supplier-assignments`, { headers: { Authorization: authHeader } })
+      ])
+      let matchingPO = null
+      if (poResponse.ok) {
+        const orders = await poResponse.json()
+        matchingPO = (Array.isArray(orders) ? orders : []).find(po => Number(po.requestId) === Number(request.requestId)) || null
+      }
+      setTrackingPO(matchingPO)
+      if (assignmentResponse.ok) {
+        const assignments = await assignmentResponse.json()
+        const rows = Array.isArray(assignments) ? assignments : assignments ? [assignments] : []
+        setTrackingAssignment(rows.find(row => row.active) || rows[0] || null)
+      } else {
+        setTrackingAssignment(null)
+      }
+      if (matchingPO) {
+        const historyResponse = await fetch(`/api/purchase-orders/${matchingPO.purchaseOrderId}/history`, { headers: { Authorization: authHeader } })
+        if (historyResponse.ok) {
+          const history = await historyResponse.json()
+          setTrackingPOHistory(Array.isArray(history) ? history : [])
+        } else setTrackingPOHistory([])
+      } else setTrackingPOHistory([])
     } catch (err) {
       setTrackingError(
         err.message || 'Unable to load request tracking information.'
@@ -1153,9 +1494,19 @@ const menuItems = roleMenus[currentUser?.role] || []
                 if (item.name === 'Purchase Requests') {
                   loadRequests()
                 }
+                if (item.name === 'Purchase Orders') {
+                  setPoMessage('')
+                  setPoError('')
+                  setSelectedPO(null)
+                  setPoHistory([])
+                  loadPurchaseOrders()
+                }
                 if (item.name === 'Track Requests') {
                   setTrackingRequest(null)
                   setTrackingHistory([])
+                  setTrackingPO(null)
+                  setTrackingPOHistory([])
+                  setTrackingAssignment(null)
                   setTrackingError('')
                   loadRequests()
                 }
@@ -1178,6 +1529,12 @@ const menuItems = roleMenus[currentUser?.role] || []
                   setUserMessage('')
                   setUserError('')
                   loadUsers()
+                }
+                if (item.name === 'Help') {
+                  setSupportMessage('')
+                  setSupportError('')
+                  setSupportForm(emptySupportForm)
+                  loadSupportQueries()
                 }
               }}
             >
@@ -1328,7 +1685,11 @@ const menuItems = roleMenus[currentUser?.role] || []
               </div>
             </>
           )}
-
+          {/* ANALYTICS AND REPORTING */}
+          {activePage === 'Analytics' &&
+            ['ADMIN', 'PROCUREMENT_MANAGER'].includes(currentUser?.role) && (
+              <AnalyticsPage authHeader={authHeader} />
+            )}
           {/* PURCHASE REQUESTS */}
           {activePage === 'Purchase Requests' && (
             <>
@@ -1511,6 +1872,91 @@ const menuItems = roleMenus[currentUser?.role] || []
                 </div>
               )}
 
+              {assignmentRequest && currentUser?.role === 'PROCUREMENT_MANAGER' && (
+                <div className="content-card assignment-card">
+                  <div className="card-heading">
+                    <div>
+                      <h3>Supplier Assignment — Request #{assignmentRequest.requestId}</h3>
+                      <p>{assignmentRequest.itemName} · {assignmentRequest.department} · {assignmentRequest.status}</p>
+                    </div>
+                    <button className="view-button" onClick={() => { setAssignmentRequest(null); setAssignmentHistory([]); setAssignmentError(''); setAssignmentMessage('') }}>Close</button>
+                  </div>
+                  {assignmentMessage && <div className="success-message">{assignmentMessage}</div>}
+                  {assignmentError && <div className="login-error">{assignmentError}</div>}
+                  {assignmentLoading ? <div className="empty-state"><p>Loading assignment details...</p></div> : (
+                    <>
+                      {currentAssignment ? (
+                        <div className="assignment-current">
+                          <strong>Currently assigned supplier</strong>
+                          <p>{currentAssignment.supplierName} · {currentAssignment.supplierEmail || ''}</p>
+                          <small>Assigned by {currentAssignment.assignedByName || currentAssignment.assignedByEmail || 'Procurement Manager'} on {currentAssignment.assignedAt ? new Date(currentAssignment.assignedAt).toLocaleString() : '—'}</small>
+                        </div>
+                      ) : (
+                        <p className="assignment-hint">No supplier has been assigned yet. Select an active supplier below.</p>
+                      )}
+                      {!currentAssignment && (
+                        <form className="assignment-form" onSubmit={submitSupplierAssignment}>
+                          <div className="form-field">
+                            <label>Select Active Supplier *</label>
+                            <select value={assignmentSupplierId} onChange={e => setAssignmentSupplierId(e.target.value)} required>
+                              <option value="">Choose a supplier</option>
+                              {suppliers.filter(supplier => supplier.status === 'ACTIVE').map(supplier => (
+                                <option key={supplier.supplierId} value={supplier.supplierId}>{supplier.supplierName} — {supplier.category}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <button className="primary-button" type="submit" disabled={assignmentSaving || suppliers.filter(s => s.status === 'ACTIVE').length === 0}>
+                            {assignmentSaving ? 'Assigning...' : 'Confirm Supplier Assignment'}
+                          </button>
+                          {suppliers.filter(s => s.status === 'ACTIVE').length === 0 && <p className="assignment-hint">No active suppliers are available. Contact Admin to add or activate a supplier.</p>}
+                        </form>
+                      )}
+                      {currentAssignment && (
+                        <div className="po-generate-panel">
+                          <div>
+                            <strong>Supplier assignment completed</strong>
+                            <p>The assigned supplier will be carried automatically into the separate Purchase Order workspace.</p>
+                          </div>
+                          {purchaseOrders.some(po => Number(po.requestId) === Number(assignmentRequest.requestId)) ? (
+                            <button className="primary-button" type="button" onClick={async () => {
+                              const existingPO = purchaseOrders.find(po => Number(po.requestId) === Number(assignmentRequest.requestId))
+                              setActivePage('Purchase Orders')
+                              setPoMessage('')
+                              setPoError('')
+                              await loadPOHistory(existingPO)
+                              await loadPurchaseOrders()
+                            }}>View Existing Purchase Order</button>
+                          ) : (
+                            <button className="primary-button" type="button" onClick={() => {
+                              setPoDraftRequest(assignmentRequest)
+                              setPoDraftAssignment(currentAssignment)
+                              setActivePage('Purchase Orders')
+                              setPoMessage('')
+                              setPoError('')
+                              loadPurchaseOrders()
+                            }}>Continue to Purchase Order</button>
+                          )}
+                        </div>
+                      )}
+                      {poError && <div className="login-error">{poError}</div>}
+                      {poMessage && <div className="success-message">{poMessage}</div>}
+                      {assignmentHistory.length > 0 && (
+                        <div className="assignment-history">
+                          <strong>Assignment History</strong>
+                          {assignmentHistory.map(item => (
+                            <div className="assignment-history-row" key={item.assignmentId}>
+                              <span>{item.supplierName}</span>
+                              <span>{item.active ? 'Active' : 'Inactive'}</span>
+                              <small>{item.assignedAt ? new Date(item.assignedAt).toLocaleString() : '—'}</small>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className="content-card">
                 <div className="card-heading">
                   <div>
@@ -1611,11 +2057,18 @@ const menuItems = roleMenus[currentUser?.role] || []
                                 View
                               </button>
 
+                              {currentUser?.role === 'PROCUREMENT_MANAGER' &&
+                                request.status === 'APPROVED' &&
+                                request.approvalStage === 'COMPLETED' && (
+                                  <button onClick={() => { loadSuppliers(); loadPurchaseOrders(); loadAssignmentHistory(request) }}>
+                                    Assign Supplier
+                                  </button>
+                                )}
+
                               {request.status === 'PENDING' &&
                                 request.approvalStage === 'DEPARTMENT_MANAGER' &&
-                                (currentUser?.role === 'ADMIN' ||
-                                  request.requesterEmail?.toLowerCase() ===
-                                    currentUser?.email?.toLowerCase()) && (
+                                (request.requesterEmail?.toLowerCase() ===
+                                  currentUser?.email?.toLowerCase()) && (
                                   <button onClick={() => startEdit(request)}>
                                     Edit
                                   </button>
@@ -1645,19 +2098,21 @@ const menuItems = roleMenus[currentUser?.role] || []
               <div className="welcome-section">
                 <div>
                   <h1>Supplier Management</h1>
-                  <p>Manage your registered procurement suppliers.</p>
+                  <p>{currentUser?.role === 'ADMIN' ? 'Add, edit and manage supplier records.' : 'View active suppliers available for procurement assignments.'}</p>
                 </div>
 
-                <button
-                  className="primary-button"
-                  onClick={() => {
-                    resetSupplierForm()
-                    setShowSupplierForm(true)
-                    setSupplierMessage('')
-                  }}
-                >
-                  + Add Supplier
-                </button>
+                {currentUser?.role === 'ADMIN' && (
+                  <button
+                    className="primary-button"
+                    onClick={() => {
+                      resetSupplierForm()
+                      setShowSupplierForm(true)
+                      setSupplierMessage('')
+                    }}
+                  >
+                    + Add Supplier
+                  </button>
+                )}
               </div>
 
               {supplierMessage && (
@@ -1668,7 +2123,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="login-error">{supplierError}</div>
               )}
 
-              {showSupplierForm && (
+              {currentUser?.role === 'ADMIN' && showSupplierForm && (
                 <div className="content-card request-form-card">
                   <div className="card-heading">
                     <div>
@@ -1908,19 +2363,16 @@ const menuItems = roleMenus[currentUser?.role] || []
                                 View
                               </button>
 
-                              <button
-                                onClick={() => startSupplierEdit(supplier)}
-                              >
-                                Edit
-                              </button>
-
-                              <button
-                                onClick={() => changeSupplierStatus(supplier)}
-                              >
-                                {supplier.status === 'ACTIVE'
-                                  ? 'Deactivate'
-                                  : 'Activate'}
-                              </button>
+                              {currentUser?.role === 'ADMIN' && (
+                                <>
+                                  <button onClick={() => startSupplierEdit(supplier)}>
+                                    Edit
+                                  </button>
+                                  <button onClick={() => changeSupplierStatus(supplier)}>
+                                    {supplier.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2167,14 +2619,12 @@ const menuItems = roleMenus[currentUser?.role] || []
           
           {/* EMPLOYEE REQUEST TRACKING */}
           {activePage === 'Track Requests' &&
-            currentUser?.role === 'EMPLOYEE' && (
+            ['EMPLOYEE', 'DEPARTMENT_MANAGER'].includes(currentUser?.role) && (
               <>
                 <div className="welcome-section">
                   <div>
-                    <h1>Track My Requests</h1>
-                    <p>
-                      Follow your purchase requests and see their approval progress.
-                    </p>
+                    <h1>{currentUser?.role === 'EMPLOYEE' ? 'Track My Requests' : 'Track Department Requests'}</h1>
+                    <p>Follow request approvals, supplier assignment and purchase order fulfilment progress.</p>
                   </div>
 
                   <button
@@ -2192,10 +2642,8 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="content-card">
                   <div className="card-heading">
                     <div>
-                      <h3>My Submitted Requests</h3>
-                      <p>
-                        Select a request to see its approval progress.
-                      </p>
+                      <h3>{currentUser?.role === 'EMPLOYEE' ? 'My Submitted Requests' : 'Department Requests'}</h3>
+                      <p>Select a request to view its complete procurement progress.</p>
                     </div>
                   </div>
 
@@ -2203,7 +2651,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                     <div className="empty-state">
                       <div className="empty-icon">◷</div>
                       <h3>No requests to track</h3>
-                      <p>Your submitted requests will appear here.</p>
+                      <p>{currentUser?.role === 'EMPLOYEE' ? 'Your submitted requests will appear here.' : 'Requests from your department will appear here.'}</p>
                     </div>
                   ) : (
                     <div className="table-wrapper">
@@ -2435,17 +2883,33 @@ const menuItems = roleMenus[currentUser?.role] || []
                                 approval: procurementDecision
                               },
                               {
-                                title: 'Purchase Order Generation',
-                                description: trackingRequest.status === 'APPROVED'
-                                  ? 'Approval completed. Purchase order generation is the next workflow stage.'
-                                  : 'Available after both approvals are completed.',
-                                state: 'upcoming'
+                                title: 'Supplier Assignment',
+                                description: trackingAssignment
+                                  ? `${trackingAssignment.supplierName} assigned${trackingAssignment.assignedAt ? ` on ${new Date(trackingAssignment.assignedAt).toLocaleString()}` : ''}.`
+                                  : trackingRequest.status === 'APPROVED' ? 'Waiting for Procurement Manager to assign a supplier.' : 'Available after both approvals.',
+                                state: trackingAssignment ? 'completed' : 'upcoming'
                               },
-                              {
-                                title: 'Order Placement and Delivery',
-                                description: 'Will be updated when order and delivery management is connected.',
-                                state: 'upcoming'
-                              }
+                              ...poStatusOrder.map((status, statusIndex) => {
+                                const poIndex = trackingPO ? poStatusOrder.indexOf(trackingPO.status) : -1
+                                const historyEvent = trackingPOHistory.find(event => event.status === status)
+                                const statusTitles = {
+                                  GENERATED: 'Purchase Order Generated',
+                                  PLACED: 'Order Placed with Supplier',
+                                  ACKNOWLEDGED: 'Supplier Acknowledgement',
+                                  SHIPPED: 'Goods Shipped',
+                                  DELIVERED: 'Delivery Confirmation',
+                                  COMPLETED: 'Purchase Order Completed'
+                                }
+                                const state = !trackingPO || statusIndex > poIndex ? 'upcoming' : 'completed'
+                                return {
+                                  title: statusTitles[status],
+                                  description: !trackingPO
+                                    ? (trackingRequest.status === 'APPROVED' && trackingAssignment ? 'Supplier assigned. Waiting for PO generation.' : 'Will appear after supplier assignment and PO generation.')
+                                    : `${trackingPO.poNumber}${historyEvent?.changedAt ? ` · ${new Date(historyEvent.changedAt).toLocaleString()}` : ''}${historyEvent?.comments ? ` · ${historyEvent.comments}` : ''}`,
+                                  state,
+                                  date: historyEvent?.changedAt
+                                }
+                              })
                             ]
 
                             return (
@@ -2515,6 +2979,19 @@ const menuItems = roleMenus[currentUser?.role] || []
                         </>
                       )}
                     </div>
+                    {trackingPO && (
+                      <div className="content-card tracking-po-card">
+                        <div className="card-heading">
+                          <div>
+                            <h3>Purchase Order Available</h3>
+                            <p>{trackingPO.poNumber} · {trackingPO.supplierName}</p>
+                          </div>
+                          <span className={`request-status ${trackingPO.status === 'COMPLETED' ? 'approved' : 'in-progress'}`}>{trackingPO.status.replaceAll('_', ' ')}</span>
+                        </div>
+                        <p className="tracking-po-summary">Your request has a purchase order. Open its details to view supplier information, order value, delivery date and the complete status history.</p>
+                        <button className="primary-button" onClick={() => loadPOHistory(trackingPO)}>View Purchase Order Details</button>
+                      </div>
+                    )}
                   </>
                 )}
               </>
@@ -2813,13 +3290,272 @@ const menuItems = roleMenus[currentUser?.role] || []
               )}
             </>
           )}
+
+          {/* PURCHASE ORDER MANAGEMENT */}
+          {activePage === 'Purchase Orders' && (
+            <>
+              <div className="welcome-section">
+                <div>
+                  <h1>Purchase Order Management</h1>
+                  <p>View generated purchase orders and follow each order through delivery and completion.</p>
+                </div>
+                <button className="refresh-button" onClick={loadPurchaseOrders}>Refresh</button>
+              </div>
+
+              {poMessage && <div className="success-message">{poMessage}</div>}
+              {poError && <div className="login-error">{poError}</div>}
+
+              {poDraftRequest && poDraftAssignment && (
+                <div className="content-card po-create-card">
+                  <div className="card-heading"><div><h3>Create Purchase Order</h3><p>Formalise the approved request using its already assigned supplier.</p></div><button className="view-button" onClick={() => { setPoDraftRequest(null); setPoDraftAssignment(null) }}>Close</button></div>
+                  <div className="po-document-grid">
+                    <div><span>Request ID</span><strong>PR-{String(poDraftRequest.requestId).padStart(3, '0')}</strong></div>
+                    <div><span>Item</span><strong>{poDraftRequest.itemName}</strong></div>
+                    <div><span>Department</span><strong>{poDraftRequest.department}</strong></div>
+                    <div><span>Requested by</span><strong>{poDraftRequest.requesterName}</strong></div>
+                    <div><span>Assigned supplier</span><strong>{poDraftAssignment.supplierName}</strong><small>{poDraftAssignment.supplierEmail || ''}</small></div>
+                    <div><span>Quantity</span><strong>{poDraftRequest.quantity}</strong></div>
+                    <div><span>Estimated total</span><strong>₹{(Number(poDraftRequest.quantity) * Number(poDraftRequest.estimatedPrice || 0)).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2})}</strong></div>
+                    <div><span>Order date</span><strong>{new Date().toLocaleDateString()}</strong></div>
+                  </div>
+                  <form className="po-create-form" onSubmit={e => { e.preventDefault(); generatePurchaseOrder(poDraftRequest.requestId) }}>
+                    <div className="form-field"><label>Expected Delivery Date *</label><input type="date" min={new Date().toISOString().slice(0,10)} value={poExpectedDeliveryDate} onChange={e => setPoExpectedDeliveryDate(e.target.value)} required /></div>
+                    <div className="form-field"><label>Procurement Notes</label><textarea rows="3" maxLength="1000" value={poGenerateNotes} onChange={e => setPoGenerateNotes(e.target.value)} placeholder="Delivery instructions, quotation reference or terms" /></div>
+                    <button className="primary-button" type="submit" disabled={poGenerateSaving}>{poGenerateSaving ? 'Generating...' : 'Generate Purchase Order'}</button>
+                  </form>
+                </div>
+              )}
+
+              <div className="stats-grid">
+                <div className="stat-card"><div className="stat-top"><span>Total Purchase Orders</span><span className="stat-icon purple">▣</span></div><h2>{purchaseOrders.length}</h2><p>Orders visible to your account</p></div>
+                <div className="stat-card"><div className="stat-top"><span>In Progress</span><span className="stat-icon green">↗</span></div><h2>{purchaseOrders.filter(po => !['COMPLETED'].includes(po.status)).length}</h2><p>Awaiting fulfilment or delivery</p></div>
+                <div className="stat-card"><div className="stat-top"><span>Completed</span><span className="stat-icon green">✓</span></div><h2>{purchaseOrders.filter(po => po.status === 'COMPLETED').length}</h2><p>Successfully completed orders</p></div>
+              </div>
+
+              <div className="content-card">
+                <div className="card-heading"><div><h3>Purchase Orders</h3><p>{purchaseOrders.length} order(s) found</p></div></div>
+                {poLoading ? <div className="empty-state"><p>Loading purchase orders...</p></div> : purchaseOrders.length === 0 ? (
+                  <div className="empty-state"><div className="empty-icon">▣</div><h3>No purchase orders yet</h3><p>Once an approved request has an assigned supplier, the Procurement Manager can generate its purchase order.</p></div>
+                ) : (
+                  <div className="table-wrapper">
+                    <table className="request-table">
+                      <thead><tr><th>PO Number</th><th>Request</th><th>Item</th><th>Supplier</th><th>Department</th><th>Total Amount</th><th>Expected Delivery</th><th>Status</th><th>Actions</th></tr></thead>
+                      <tbody>
+                        {purchaseOrders.map(po => {
+                          const statusIndex = poStatusOrder.indexOf(po.status)
+                          const nextStatus = poStatusOrder[statusIndex + 1]
+                          const canUpdateNext = currentUser?.role === 'PROCUREMENT_MANAGER' && ['PLACED', 'ACKNOWLEDGED', 'SHIPPED', 'COMPLETED'].includes(nextStatus) || ['EMPLOYEE', 'DEPARTMENT_MANAGER'].includes(currentUser?.role) && nextStatus === 'DELIVERED'
+                          return (
+                            <tr key={po.purchaseOrderId}>
+                              <td><strong>{po.poNumber}</strong></td>
+                              <td>#{po.requestId}</td>
+                              <td>{po.itemName}<small className="po-subtext">Qty: {po.quantity}</small></td>
+                              <td>{po.supplierName}</td>
+                              <td>{po.department}</td>
+                              <td>₹{Number(po.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                              <td>{po.expectedDeliveryDate || '—'}</td>
+                              <td><span className={`request-status ${po.status === 'COMPLETED' ? 'approved' : po.status === 'GENERATED' ? 'pending' : 'in-progress'}`}>{po.status.replaceAll('_', ' ')}</span></td>
+                              <td><div className="table-actions po-actions">
+                                <button onClick={() => loadPOHistory(po)}>View History</button>
+                                {canUpdateNext && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => advancePurchaseOrder(po)}>{poStatusSavingId === po.purchaseOrderId ? 'Saving...' : nextStatus === 'DELIVERED' ? 'Confirm Delivery' : nextStatus === 'ACKNOWLEDGED' ? 'Record Supplier Confirmation' : nextStatus === 'SHIPPED' ? 'Record Shipment' : nextStatus === 'COMPLETED' ? 'Complete Order' : 'Place Order'}</button>}
+                              </div></td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+
+            </>
+          )}
+
+          {/* HELP AND SUPPORT */}
+          {activePage === 'Help' && (
+            <>
+              <div className="welcome-section">
+                <div>
+                  <h1>{currentUser?.role === 'ADMIN' ? 'Help & Support Management' : 'Help & Support'}</h1>
+                  <p>
+                    {currentUser?.role === 'ADMIN'
+                      ? 'Review user queries, provide solutions and update their status.'
+                      : 'Submit a query and follow the response from the Admin team.'}
+                  </p>
+                </div>
+                <button className="refresh-button" onClick={loadSupportQueries} disabled={supportLoading}>
+                  {supportLoading ? 'Refreshing...' : 'Refresh'}
+                </button>
+              </div>
+
+              {supportMessage && <div className="success-message">{supportMessage}</div>}
+              {supportError && <div className="login-error">{supportError}</div>}
+
+              {currentUser?.role !== 'ADMIN' && (
+                <div className="content-card support-form-card">
+                  <div className="card-heading">
+                    <div>
+                      <h3>Submit a Query</h3>
+                      <p>Describe the issue or question you need help with.</p>
+                    </div>
+                  </div>
+                  <form className="request-form" onSubmit={submitSupportQuery}>
+                    <div className="form-grid">
+                      <div className="form-field">
+                        <label>Subject *</label>
+                        <input value={supportForm.subject} maxLength="150"
+                          onChange={e => setSupportForm(previous => ({ ...previous, subject: e.target.value }))}
+                          placeholder="Briefly describe your issue" required />
+                      </div>
+                      <div className="form-field">
+                        <label>Category *</label>
+                        <select value={supportForm.category}
+                          onChange={e => setSupportForm(previous => ({ ...previous, category: e.target.value }))}
+                          required>
+                          <option value="">Select a category</option>
+                          <option value="Technical Issue">Technical Issue</option>
+                          <option value="Purchase Request">Purchase Request</option>
+                          <option value="Approval">Approval</option>
+                          <option value="Supplier">Supplier</option>
+                          <option value="Account">Account</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="form-field">
+                      <label>Description *</label>
+                      <textarea rows="4" maxLength="3000" value={supportForm.description}
+                        onChange={e => setSupportForm(previous => ({ ...previous, description: e.target.value }))}
+                        placeholder="Explain your query in detail..." required />
+                    </div>
+                    <div>
+                      <button className="primary-button" type="submit" disabled={supportSubmitting}>
+                        {supportSubmitting ? 'Submitting...' : 'Submit Query'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              <div className="content-card support-list-card">
+                <div className="card-heading">
+                  <div>
+                    <h3>{currentUser?.role === 'ADMIN' ? 'All User Queries' : 'My Queries'}</h3>
+                    <p>{supportQueries.length} quer{supportQueries.length === 1 ? 'y' : 'ies'}</p>
+                  </div>
+                </div>
+                {supportLoading ? (
+                  <div className="empty-state"><p>Loading queries...</p></div>
+                ) : supportQueries.length === 0 ? (
+                  <div className="empty-state">
+                    <div className="empty-icon">?</div>
+                    <h3>No queries found</h3>
+                    <p>{currentUser?.role === 'ADMIN' ? 'Submitted user queries will appear here.' : 'Your submitted queries and Admin replies will appear here.'}</p>
+                  </div>
+                ) : (
+                  <div className="support-query-list">
+                    {supportQueries.map(query => {
+                      const responseForm = supportResponseForms[query.queryId] || {
+                        adminResponse: query.adminResponse || '',
+                        status: query.status || 'OPEN'
+                      }
+                      return (
+                        <article className="support-query-item" key={query.queryId}>
+                          <div className="support-query-heading">
+                            <div>
+                              <h3>#{query.queryId} · {query.subject}</h3>
+                              <p>{query.category} · {query.createdAt ? new Date(query.createdAt).toLocaleString() : ''}</p>
+                            </div>
+                            <span className={`request-status ${String(query.status || '').toLowerCase()}`}>
+                              {(query.status || '').replaceAll('_', ' ')}
+                            </span>
+                          </div>
+                          {currentUser?.role === 'ADMIN' && (
+                            <p className="support-submitter">
+                              <strong>Submitted by:</strong> {query.userName} ({query.userEmail})
+                            </p>
+                          )}
+                          <div className="support-query-description">{query.description}</div>
+                          {currentUser?.role === 'ADMIN' ? (
+                            <div className="support-admin-area">
+                              {query.adminResponse && (
+                                <div className="support-reply">
+                                  <strong>Previous Admin Reply</strong>
+                                  <p>{query.adminResponse}</p>
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                className="secondary-button support-toggle-button"
+                                onClick={() => {
+                                  setSupportError('')
+                                  setSelectedSupportQueryId(
+                                    selectedSupportQueryId === query.queryId ? null : query.queryId
+                                  )
+                                }}
+                              >
+                                {selectedSupportQueryId === query.queryId
+                                  ? 'Close'
+                                  : query.adminResponse ? 'Update Reply / Status' : 'Respond to Query'}
+                              </button>
+                              {selectedSupportQueryId === query.queryId && (
+                                <div className="support-admin-response">
+                                  <div className="form-field">
+                                    <label>Reply to user</label>
+                                    <textarea rows="3" maxLength="3000" value={responseForm.adminResponse}
+                                      onChange={e => updateSupportResponseForm(query.queryId, 'adminResponse', e.target.value)}
+                                      placeholder="Explain the solution or next steps to the user..." />
+                                  </div>
+                                  <div className="support-admin-controls">
+                                    <div className="form-field">
+                                      <label>Query Status</label>
+                                      <select value={responseForm.status}
+                                        onChange={e => updateSupportResponseForm(query.queryId, 'status', e.target.value)}>
+                                        <option value="OPEN">Open</option>
+                                        <option value="IN_PROGRESS">In Progress</option>
+                                        <option value="RESOLVED">Resolved</option>
+                                      </select>
+                                    </div>
+                                    <button
+                                      className="primary-button"
+                                      onClick={() => submitSupportResponse(query)}
+                                      disabled={supportSavingId === query.queryId}
+                                    >
+                                      {supportSavingId === query.queryId ? 'Saving...' : 'Save Changes'}
+                                    </button>
+                                  </div>
+                                  <p className="support-save-hint">
+                                    Saving stores the reply and status. The user can view the reply in their Help page.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="support-reply">
+                              <strong>Admin Reply</strong>
+                              <p>{query.adminResponse || 'The Admin team has not replied yet.'}</p>
+                            </div>
+                          )}
+                        </article>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
           {/* ONLY THESE TWO MODULES ARE STILL PLACEHOLDERS */}
           {activePage !== 'Dashboard' &&
             activePage !== 'Purchase Requests' &&
             activePage !== 'Suppliers' &&
             activePage !== 'User Management' &&
             activePage !== 'Approvals' &&
-            activePage !== 'Track Requests' && (
+            activePage !== 'Track Requests' &&
+            activePage !== 'Purchase Orders' &&
+            activePage !== 'Help' && 
+            activePage !== 'Analytics' && (
               <div className="content-card module-placeholder">
                 <div className="empty-icon">▤</div>
                 <h3>{activePage}</h3>
@@ -2833,6 +3569,89 @@ const menuItems = roleMenus[currentUser?.role] || []
                 </button>
               </div>
             )}
+
+          {selectedPO && (
+            <div className="po-modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) { setSelectedPO(null); setPoHistory([]); setPoStatusComments('') } }}>
+              <section className="po-generated-modal po-detail-modal" role="dialog" aria-modal="true" aria-labelledby="po-detail-title">
+                <div className="po-modal-header">
+                  <div>
+                    <span className="po-modal-eyebrow">PURCHASE ORDER DETAILS</span>
+                    <h2 id="po-detail-title">{selectedPO.poNumber}</h2>
+                    <p>Purchase request #{selectedPO.requestId}</p>
+                  </div>
+                  <button type="button" className="po-modal-close" aria-label="Close" onClick={() => { setSelectedPO(null); setPoHistory([]); setPoStatusComments('') }}>×</button>
+                </div>
+                <div className="po-modal-status-row"><span>Current status</span><strong>{selectedPO.status}</strong></div>
+                <div className="po-modal-details">
+                  <div><span>Item</span><strong>{selectedPO.itemName || '—'}</strong></div>
+                  <div><span>Quantity</span><strong>{selectedPO.quantity ?? '—'}</strong></div>
+                  <div><span>Requester</span><strong>{selectedPO.requesterName || '—'}</strong></div>
+                  <div><span>Department</span><strong>{selectedPO.department || '—'}</strong></div>
+                  <div><span>Supplier</span><strong>{selectedPO.supplierName || '—'}</strong></div>
+                  <div><span>Supplier email</span><strong>{selectedPO.supplierEmail || '—'}</strong></div>
+                  <div><span>Total amount</span><strong>₹{Number(selectedPO.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+                  <div><span>Expected delivery</span><strong>{selectedPO.expectedDeliveryDate || '—'}</strong></div>
+                  <div><span>Order created</span><strong>{selectedPO.createdAt ? new Date(selectedPO.createdAt).toLocaleString() : '—'}</strong></div>
+                  <div className="po-modal-notes"><span>Procurement notes</span><strong>{selectedPO.notes || 'No additional notes'}</strong></div>
+                </div>
+                {poStatusOrder.indexOf(selectedPO.status) < poStatusOrder.length - 1 && ((currentUser?.role === 'PROCUREMENT_MANAGER' && ['PLACED','ACKNOWLEDGED','SHIPPED','COMPLETED'].includes(poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1])) || (['EMPLOYEE','DEPARTMENT_MANAGER'].includes(currentUser?.role) && poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'DELIVERED')) && (
+                  <div className="po-status-update">
+                    <div className="form-field"><label>Update comments (optional)</label><input maxLength="1000" placeholder="Add a note for this status update" value={poStatusComments} onChange={e => setPoStatusComments(e.target.value)} /></div>
+                    <button className="primary-button" disabled={poStatusSavingId === selectedPO.purchaseOrderId} onClick={() => advancePurchaseOrder(selectedPO)}>{poStatusSavingId === selectedPO.purchaseOrderId ? 'Saving...' : poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'DELIVERED' ? 'Confirm Delivery' : `Update to ${poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1]}`}</button>
+                  </div>
+                )}
+                <div className="po-history-section">
+                  <h3>Purchase Order History</h3>
+                  {poHistoryLoading ? <p>Loading lifecycle history...</p> : poHistory.length === 0 ? <p className="assignment-hint">No lifecycle history is available yet.</p> : poHistory.map(event => (
+                    <div className="po-history-row" key={event.historyId}><span className="po-history-dot"/><div><strong>{event.status}</strong><p>{event.comments || 'No comments recorded'}</p><small>{event.changedByEmail} · {event.changedAt ? new Date(event.changedAt).toLocaleString() : '—'}</small></div></div>
+                  ))}
+                </div>
+                <div className="po-modal-actions"><button type="button" className="refresh-button" onClick={() => { setSelectedPO(null); setPoHistory([]); setPoStatusComments('') }}>Close</button></div>
+              </section>
+            </div>
+          )}
+
+          {poGeneratedModal && (
+            <div className="po-modal-backdrop" role="presentation">
+              <section className="po-generated-modal" role="dialog" aria-modal="true" aria-labelledby="po-generated-title">
+                <div className="po-modal-header">
+                  <div>
+                    <span className="po-modal-eyebrow">PURCHASE ORDER CREATED</span>
+                    <h2 id="po-generated-title">{poGeneratedModal.poNumber || 'Purchase Order'}</h2>
+                    <p>Your purchase order has been generated successfully.</p>
+                  </div>
+                  <button type="button" className="po-modal-close" aria-label="Close" onClick={() => setPoGeneratedModal(null)}>×</button>
+                </div>
+                <div className="po-modal-status-row">
+                  <span>Current status</span>
+                  <strong>{poGeneratedModal.status || 'GENERATED'}</strong>
+                </div>
+                <div className="po-modal-details">
+                  <div><span>Request ID</span><strong>PR-{String(poGeneratedModal.requestId || '').padStart(3, '0')}</strong></div>
+                  <div><span>Item</span><strong>{poGeneratedModal.itemName || '—'}</strong></div>
+                  <div><span>Quantity</span><strong>{poGeneratedModal.quantity ?? '—'}</strong></div>
+                  <div><span>Department</span><strong>{poGeneratedModal.department || '—'}</strong></div>
+                  <div><span>Requester</span><strong>{poGeneratedModal.requesterName || '—'}</strong></div>
+                  <div><span>Supplier</span><strong>{poGeneratedModal.supplierName || '—'}</strong></div>
+                  <div><span>Supplier email</span><strong>{poGeneratedModal.supplierEmail || '—'}</strong></div>
+                  <div><span>Total amount</span><strong>₹{Number(poGeneratedModal.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+                  <div><span>Expected delivery</span><strong>{poGeneratedModal.expectedDeliveryDate || '—'}</strong></div>
+                  <div><span>Created</span><strong>{poGeneratedModal.createdAt ? new Date(poGeneratedModal.createdAt).toLocaleString() : new Date().toLocaleString()}</strong></div>
+                  <div className="po-modal-notes"><span>Notes</span><strong>{poGeneratedModal.notes || 'No additional notes'}</strong></div>
+                </div>
+                <div className="po-modal-actions">
+                  <button type="button" className="refresh-button" onClick={() => setPoGeneratedModal(null)}>Close</button>
+                  <button type="button" className="primary-button" onClick={async () => {
+                    const createdPO = poGeneratedModal
+                    setPoGeneratedModal(null)
+                    setActivePage('Purchase Orders')
+                    await loadPOHistory(createdPO)
+                    await loadPurchaseOrders()
+                  }}>Open Purchase Order Management</button>
+                </div>
+              </section>
+            </div>
+          )}
         </section>
       </main>
     </div>

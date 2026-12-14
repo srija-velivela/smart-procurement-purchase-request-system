@@ -1077,3 +1077,349 @@
   cursor: not-allowed;
   transform: none;
 }
+
+/* HELP AND SUPPORT MODULE */
+.support-form-card,
+.support-list-card { margin-bottom: 22px; }
+
+.support-query-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.support-query-item {
+  border: 1px solid #e8eee9;
+  border-radius: 10px;
+  padding: 18px;
+  background: #fff;
+}
+
+.support-query-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.support-query-heading h3 {
+  margin: 0 0 7px;
+  color: #29382f;
+  font-size: 14px;
+}
+
+.support-query-heading p,
+.support-submitter {
+  margin: 0;
+  color: #87938b;
+  font-size: 11px;
+}
+
+.support-query-description {
+  margin-top: 16px;
+  padding: 14px;
+  background: #f7faf8;
+  border-radius: 8px;
+  color: #536158;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.support-submitter {
+  margin-top: 13px;
+  color: #536158;
+}
+
+.support-admin-response {
+  margin-top: 18px;
+  padding-top: 17px;
+  border-top: 1px solid #edf0ee;
+}
+
+.support-admin-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.support-admin-controls .form-field { flex: 1; }
+
+.support-admin-controls select,
+.support-admin-response textarea,
+.support-form-card select,
+.support-form-card input,
+.support-form-card textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #dce6e0;
+  border-radius: 7px;
+  outline: none;
+  font-family: inherit;
+  font-size: 12px;
+  color: #35463e;
+  background: #fff;
+}
+
+.support-reply {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #eaf5f0;
+  color: #315b49;
+  font-size: 12px;
+}
+
+.support-reply p {
+  margin: 7px 0 0;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 650px) {
+  .support-admin-controls { flex-direction: column; align-items: stretch; }
+  .support-query-heading { flex-direction: column; }
+}
+
+
+/* Help & Support admin query actions */
+.support-admin-area {
+  margin-top: 16px;
+}
+
+.support-toggle-button {
+  border: 1px solid #176b5b;
+  background: #fff;
+  color: #176b5b;
+  border-radius: 7px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.support-toggle-button:hover {
+  background: #eff8f4;
+}
+
+.support-toggle-button:focus-visible {
+  outline: 3px solid #cde9df;
+  outline-offset: 2px;
+}
+
+.support-admin-response {
+  background: #fbfdfc;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.support-save-hint {
+  margin: 10px 0 0;
+  color: #78877e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.support-admin-controls button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+
+/* Supplier assignment panel */
+.assignment-card { margin-bottom: 24px; }
+.assignment-form { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; margin-top: 18px; }
+.assignment-form .form-field { flex: 1; min-width: 240px; }
+.assignment-form select { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #dce6e0; border-radius: 7px; background: #fff; color: #35463e; font: inherit; }
+.assignment-current { margin-top: 16px; padding: 16px; background: #eff8f4; border: 1px solid #d7ebe1; border-radius: 9px; color: #285744; }
+.assignment-current p { margin: 8px 0; }
+.assignment-current small, .assignment-history-row small { color: #78877e; font-size: 11px; }
+.assignment-hint { color: #78877e; font-size: 12px; margin: 14px 0; }
+.assignment-history { margin-top: 20px; border-top: 1px solid #edf0ed; padding-top: 16px; }
+.assignment-history-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #f0f2f0; font-size: 12px; }
+@media (max-width: 650px) { .assignment-form { align-items: stretch; flex-direction: column; } .assignment-history-row { align-items: flex-start; flex-direction: column; gap: 5px; } }
+
+
+/* Purchase Order Management */
+.po-generate-panel { margin-top: 20px; padding: 18px; border: 1px solid #dcebe4; background: #f7fbf8; border-radius: 10px; }
+.po-generate-panel > div:first-child p { margin: 6px 0 14px; color: #738078; font-size: 12px; }
+.po-generate-form { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
+.po-generate-form .form-field { flex: 1; min-width: 190px; }
+.po-generate-form input, .po-status-update input { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid #dce6e0; border-radius: 7px; background: white; color: #35463e; font: inherit; }
+.po-subtext { display: block; margin-top: 4px; color: #87918b; font-size: 11px; }
+.po-actions { min-width: 155px; flex-wrap: wrap; }
+.po-actions button { white-space: nowrap; }
+.po-detail-card { margin-top: 22px; }
+.po-status-update { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; padding: 18px 0; border-top: 1px solid #edf0ed; }
+.po-status-update .form-field { flex: 1; min-width: 230px; }
+.po-history-section { border-top: 1px solid #edf0ed; padding-top: 18px; margin-top: 10px; }
+.po-history-section h3 { margin: 0 0 16px; color: #25352d; }
+.po-history-row { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f0f2f0; }
+.po-history-dot { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: #176b5b; flex: 0 0 10px; }
+.po-history-row p { margin: 5px 0; color: #65746c; font-size: 12px; }
+.po-history-row small { color: #87918b; font-size: 11px; }
+@media (max-width: 760px) { .po-generate-form, .po-status-update { align-items: stretch; flex-direction: column; } .po-generate-form .form-field, .po-status-update .form-field { width: 100%; } }
+
+
+/* Professional purchase order workspace */
+.po-create-card { border: 1px solid #dfe8e4; background: linear-gradient(180deg, #ffffff 0%, #fbfdfc 100%); }
+.po-document-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 20px; margin: 16px 0; background: #f5f8f7; border: 1px solid #e4ece8; border-radius: 12px; }
+.po-document-grid > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.po-document-grid span { color: #74817c; font-size: 11px; text-transform: uppercase; letter-spacing: .055em; font-weight: 700; }
+.po-document-grid strong { color: #24332e; font-size: 14px; overflow-wrap: anywhere; }
+.po-document-grid small { color: #74817c; overflow-wrap: anywhere; }
+.po-create-form { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(260px, 1.5fr) auto; align-items: end; gap: 16px; padding-top: 8px; }
+.po-create-form .primary-button { white-space: nowrap; min-height: 44px; }
+.po-generate-panel { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px; margin-top: 18px; border: 1px solid #dce8e2; border-radius: 12px; background: #f7faf8; }
+.po-generate-panel p { margin: 6px 0 0; color: #6b7772; }
+.po-generate-panel .primary-button { white-space: nowrap; }
+.po-detail-card { border: 1px solid #e1e9e5; }
+.po-status-update { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 16px; padding: 18px; margin-top: 18px; border-radius: 12px; background: #f6f9f7; }
+@media (max-width: 900px) { .po-document-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .po-create-form { grid-template-columns: 1fr; } .po-generate-panel { align-items: stretch; flex-direction: column; } .po-status-update { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .po-document-grid { grid-template-columns: 1fr; } }
+
+
+/* PURCHASE ORDER GENERATED DETAILS MODAL */
+.po-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+  background: rgba(18, 27, 39, 0.58);
+  backdrop-filter: blur(3px);
+}
+
+.po-generated-modal {
+  width: min(760px, 100%);
+  max-height: min(88vh, 900px);
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #e7ece9;
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(10, 25, 20, 0.24);
+  padding: 28px;
+}
+
+.po-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #edf1ef;
+}
+
+.po-modal-eyebrow {
+  color: #176b5b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.po-modal-header h2 {
+  color: #202b26;
+  font-size: 25px;
+  margin: 8px 0 5px;
+}
+
+.po-modal-header p {
+  color: #7d8983;
+  font-size: 13px;
+  margin: 0;
+}
+
+.po-modal-close {
+  border: 0;
+  background: #f2f6f4;
+  color: #53635b;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 23px;
+  cursor: pointer;
+}
+
+.po-modal-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px 0;
+  padding: 13px 15px;
+  border-radius: 9px;
+  background: #edf8f2;
+  color: #176b5b;
+  font-size: 12px;
+}
+
+.po-modal-status-row strong {
+  background: #d5f0e1;
+  padding: 6px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+}
+
+.po-modal-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+
+.po-modal-details > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 0;
+  border-bottom: 1px solid #f0f2f1;
+  min-width: 0;
+}
+
+.po-modal-details span {
+  color: #8a958f;
+  font-size: 11px;
+}
+
+.po-modal-details strong {
+  color: #303c35;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.po-modal-details .po-modal-notes {
+  grid-column: 1 / -1;
+}
+
+.po-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.po-modal-actions .primary-button {
+  margin-top: 0;
+}
+
+@media (max-width: 600px) {
+  .po-generated-modal { padding: 20px; }
+  .po-modal-details { grid-template-columns: 1fr; }
+  .po-modal-details .po-modal-notes { grid-column: auto; }
+  .po-modal-actions { flex-direction: column-reverse; }
+  .po-modal-actions button { width: 100%; }
+}
+
+
+/* Purchase order details are displayed in a centered modal from every role/page. */
+.po-detail-modal { width: min(820px, 100%); }
+.po-detail-modal .po-history-section { margin-top: 22px; }
+.po-detail-modal .po-history-section h3 { margin: 0 0 12px; color: #25352d; font-size: 16px; }
+.po-detail-modal .po-status-update { margin-top: 18px; }
+.tracking-po-summary { color: #718078; font-size: 13px; line-height: 1.6; margin: 4px 0 16px; }
+@media (max-width: 600px) { .po-detail-modal { max-height: 92vh; padding: 18px; } }

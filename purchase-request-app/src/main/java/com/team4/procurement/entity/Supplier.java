@@ -37,7 +37,7 @@ public class Supplier {
     @NotBlank(message = "Phone cannot be empty")
     @Pattern(
         regexp = "^(?:(?:\\+91|91)[ -]?)?[6-9][0-9]{9}$",
-        message = "Enter a valid Indian mobile number"
+        message = "Invalid mobile number"
     )
     private String phone;
 
