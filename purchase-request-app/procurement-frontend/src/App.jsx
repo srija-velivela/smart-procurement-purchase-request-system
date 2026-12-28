@@ -1836,55 +1836,94 @@ const menuItems = roleMenus[currentUser?.role] || []
                   ? 'Register as an employee to access ProcurePro.'
                   : 'Register your business to become a ProcurePro supplier.'}
               </p>
-
+             
               <form onSubmit={signupType === 'EMPLOYEE' ? handleSignup : handleSupplierSignup}>
                 {signupType === 'EMPLOYEE' ? (
                   <>
-                    <label>Full Name</label>
-                    <input type="text" placeholder="Enter your full name" value={signupForm.fullName}
-                      onChange={e => setSignupForm({ ...signupForm, fullName: e.target.value })} required />
-                    <label>Email Address</label>
-                    <input type="email" placeholder="Enter your email" value={signupForm.email}
-                      onChange={e => setSignupForm({ ...signupForm, email: e.target.value })} required />
-                    <label>Department</label>
-                    <input type="text" placeholder="e.g. IT, Finance, HR" value={signupForm.department}
-                      onChange={e => setSignupForm({ ...signupForm, department: e.target.value })} required />
-                    <label>Password</label>
-                    <PasswordInput placeholder="At least 8 characters" minLength="8" value={signupForm.password}
-                      onChange={e => setSignupForm({ ...signupForm, password: e.target.value })} required autoComplete="new-password" />
-                    <label>Confirm Password</label>
-                    <PasswordInput placeholder="Re-enter your password" minLength="8" value={signupForm.confirmPassword}
-                      onChange={e => setSignupForm({ ...signupForm, confirmPassword: e.target.value })} required autoComplete="new-password" />
+                    <div className="signup-field">
+                      <label>Full Name</label>
+                      <input type="text" placeholder="Enter your full name" value={signupForm.fullName}
+                        onChange={e => setSignupForm({ ...signupForm, fullName: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Email Address</label>
+                      <input type="email" placeholder="Enter your email" value={signupForm.email}
+                        onChange={e => setSignupForm({ ...signupForm, email: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Department</label>
+                      <input type="text" placeholder="e.g. IT, Finance, HR" value={signupForm.department}
+                        onChange={e => setSignupForm({ ...signupForm, department: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Password</label>
+                      <PasswordInput placeholder="At least 8 characters" minLength="8" value={signupForm.password}
+                        onChange={e => setSignupForm({ ...signupForm, password: e.target.value })} required autoComplete="new-password" />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Confirm Password</label>
+                      <PasswordInput placeholder="Re-enter your password" minLength="8" value={signupForm.confirmPassword}
+                        onChange={e => setSignupForm({ ...signupForm, confirmPassword: e.target.value })} required autoComplete="new-password" />
+                    </div>
+
                     <p className="form-hint">Your account will be registered as an Employee and will wait for Admin approval.</p>
                   </>
                 ) : (
                   <>
-                    <label>Company / Supplier Name</label>
-                    <input value={supplierSignupForm.supplierName} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, supplierName: e.target.value })} required />
-                    <label>Contact Person</label>
-                    <input value={supplierSignupForm.contactPerson} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, contactPerson: e.target.value })} required />
-                    <label>Email Address</label>
-                    <input type="email" value={supplierSignupForm.email} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, email: e.target.value })} required />
-                    <label>Phone Number</label>
-                    <input type="tel" value={supplierSignupForm.phone} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, phone: e.target.value })} required />
-                    <label>Business Category</label>
-                    <input value={supplierSignupForm.category} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, category: e.target.value })} required />
-                    <label>Business Address</label>
-                    <input value={supplierSignupForm.address} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, address: e.target.value })} required />
-                    <label>Password</label>
-                    <PasswordInput minLength="8" value={supplierSignupForm.password} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, password: e.target.value })} required autoComplete="new-password" placeholder="At least 8 characters" />
-                    <label>Confirm Password</label>
-                    <PasswordInput minLength="8" value={supplierSignupForm.confirmPassword} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, confirmPassword: e.target.value })} required autoComplete="new-password" placeholder="Re-enter your password" />
+                    <div className="signup-field">
+                      <label>Company / Supplier Name</label>
+                      <input value={supplierSignupForm.supplierName} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, supplierName: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Contact Person</label>
+                      <input value={supplierSignupForm.contactPerson} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, contactPerson: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Email Address</label>
+                      <input type="email" value={supplierSignupForm.email} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, email: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Phone Number</label>
+                      <input type="tel" value={supplierSignupForm.phone} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, phone: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Business Category</label>
+                      <input value={supplierSignupForm.category} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, category: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Business Address</label>
+                      <input value={supplierSignupForm.address} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, address: e.target.value })} required />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Password</label>
+                      <PasswordInput minLength="8" value={supplierSignupForm.password} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, password: e.target.value })} required autoComplete="new-password" placeholder="At least 8 characters" />
+                    </div>
+
+                    <div className="signup-field">
+                      <label>Confirm Password</label>
+                      <PasswordInput minLength="8" value={supplierSignupForm.confirmPassword} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, confirmPassword: e.target.value })} required autoComplete="new-password" placeholder="Re-enter your password" />
+                    </div>
+
                     <p className="form-hint">Your account remains pending until Admin verifies your business.</p>
                   </>
                 )}
 
                 {signupError && <div className="login-error">{signupError}</div>}
+
                 <button className="login-button" type="submit" disabled={signupLoading}>
                   {signupLoading ? 'Submitting...' : signupType === 'EMPLOYEE' ? 'Sign Up' : 'Submit Supplier Application'}
                 </button>
               </form>
-
               <p className="login-description">
                 Already have an account?
               </p>

@@ -1975,3 +1975,65 @@
   border-top: 1px solid #e5e7eb;
   color: #374151 !important;
 }
+
+/* CLEAN TWO-COLUMN SIGNUP FORM */
+
+.login-page:has(.signup-type-tabs) {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.login-page:has(.signup-type-tabs) .login-card {
+  width: 100%;
+  max-width: 900px;
+  padding: 24px 36px;
+  margin: auto;
+}
+
+.login-page:has(.signup-type-tabs) .login-card form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+  row-gap: 12px;
+}
+
+.login-page:has(.signup-type-tabs) .signup-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+}
+
+.login-page:has(.signup-type-tabs) .signup-field label {
+  margin: 0;
+}
+
+.login-page:has(.signup-type-tabs) .signup-field input,
+.login-page:has(.signup-type-tabs) .signup-field .password-input-wrap {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.login-page:has(.signup-type-tabs) .form-hint,
+.login-page:has(.signup-type-tabs) .login-error,
+.login-page:has(.signup-type-tabs) .login-button {
+  grid-column: 1 / -1;
+}
+
+.login-page:has(.signup-type-tabs) .form-hint {
+  margin: 4px 0;
+}
+
+.login-page:has(.signup-type-tabs) .login-button {
+  margin-top: 8px;
+}
+
+@media (max-width: 650px) {
+  .login-page:has(.signup-type-tabs) .login-card {
+    padding: 22px 18px;
+  }
+
+  .login-page:has(.signup-type-tabs) .login-card form {
+    grid-template-columns: 1fr;
+  }
+}

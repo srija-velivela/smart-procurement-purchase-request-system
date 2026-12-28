@@ -1,9 +1,12 @@
+
 package com.team4.procurement.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,4 +25,18 @@ public interface PurchaseRequestRepository extends JpaRepository<PurchaseRequest
 
     @Query(value = "SELECT * FROM purchase_requests WHERE request_id = :requestId FOR UPDATE", nativeQuery = true)
     Optional<PurchaseRequest> findByIdForUpdate(@Param("requestId") Long requestId);
+
+    // Update reminder tracking without validating unrelated legacy request fields.
+    @Modifying
+    @Query("""
+        UPDATE PurchaseRequest p
+        SET p.lastReminderAt = :reminderAt,
+            p.lastReminderStage = :stage
+        WHERE p.requestId = :requestId
+    """)
+    int updateReminderTracking(
+            @Param("requestId") Long requestId,
+            @Param("reminderAt") LocalDateTime reminderAt,
+            @Param("stage") String stage
+    );
 }
