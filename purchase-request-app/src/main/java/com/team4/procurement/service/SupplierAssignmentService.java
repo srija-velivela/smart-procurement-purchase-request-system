@@ -20,18 +20,19 @@ public class SupplierAssignmentService {
     private final SupplierRepository supplierRepository;
     private final ApprovalRepository approvalRepository;
     private final UserRepository userRepository;
-
+    private final NotificationService notificationService;
     public SupplierAssignmentService(
             SupplierAssignmentRepository assignmentRepository,
             PurchaseRequestRepository requestRepository,
             SupplierRepository supplierRepository,
             ApprovalRepository approvalRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,NotificationService notificationService) {
         this.assignmentRepository = assignmentRepository;
         this.requestRepository = requestRepository;
         this.supplierRepository = supplierRepository;
         this.approvalRepository = approvalRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -88,7 +89,39 @@ public class SupplierAssignmentService {
         assignment.setAssignedByEmail(actor.getEmail());
         assignment.setAssignedByName(actor.getFullName());
 
-        return toResponse(assignmentRepository.save(assignment));
+        SupplierAssignment savedAssignment =
+        assignmentRepository.save(assignment);
+
+        notificationService.notifyEmail(
+                request.getRequesterEmail(),
+                "Supplier assigned",
+                "A supplier has been selected for your purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) + ".",
+                "SUPPLIER",
+                "TRACK_REQUESTS",
+                request.getRequestId()
+        );
+
+        notificationService.notifyDepartmentManagers(
+                request.getDepartment(),
+                "Supplier assigned",
+                "A supplier has been selected for purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) + ".",
+                "SUPPLIER",
+                "DEPARTMENT_REQUESTS",
+                request.getRequestId()
+        );
+        notificationService.notifyAllAdmins(
+                "Supplier assigned",
+                "Supplier " + supplier.getSupplierName() +
+                        " was selected for purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
+                        " from " + request.getDepartment() + ".",
+                "SUPPLIER",
+                "PURCHASE_REQUESTS",
+                request.getRequestId()
+        );
+        return toResponse(savedAssignment);
     }
 
     @Transactional(readOnly = true)

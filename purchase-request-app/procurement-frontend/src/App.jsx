@@ -1,7 +1,15 @@
-
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import AnalyticsPage from './AnalyticsPage'
+import SupplierPortal from './SupplierPortal'
+import BudgetPanel from './BudgetPanel'
+function getTodayDateString() {
+  const today = new Date()
+  const month = String(today.getMonth() + 1).padStart(2, '0')
+  const day = String(today.getDate()).padStart(2, '0')
+  return `${today.getFullYear()}-${month}-${day}`
+}
+
 const emptyForm = {
   requesterName: '',
   department: '',
@@ -9,6 +17,7 @@ const emptyForm = {
   category: '',
   quantity: '1',
   estimatedPrice: '',
+  requiredDeliveryDate: '',
   justification: ''
 }
 
@@ -19,6 +28,34 @@ const emptySupplierForm = {
   phone: '',
   address: '',
   category: ''
+}
+
+function PasswordInput({ value, onChange, ...props }) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <div className="password-input-wrap">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        value={value}
+        onChange={onChange}
+        autoComplete={props.autoComplete || 'current-password'}
+      />
+      <button
+        type="button"
+        className="password-visibility-toggle"
+        onClick={() => setVisible(current => !current)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        title={visible ? 'Hide password' : 'Show password'}
+      >
+        {visible ? (
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0112 5c5.5 0 9 7 9 7a15.5 15.5 0 01-3.1 3.8M6.2 6.2C3.9 7.8 3 12 3 12s3.5 7 9 7a9.8 9.8 0 004-.8"/></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        )}
+      </button>
+    </div>
+  )
 }
 
 function App() {
@@ -35,14 +72,36 @@ function App() {
   const [signupMessage, setSignupMessage] = useState('')
   const [signupError, setSignupError] = useState('')
   const [signupLoading, setSignupLoading] = useState(false)
+  const [signupType, setSignupType] = useState('EMPLOYEE')
+  const [supplierSignupForm, setSupplierSignupForm] = useState({
+    supplierName: '',
+    contactPerson: '',
+    email: '',
+    phone: '',
+    address: '',
+    category: '',
+    password: '',
+    confirmPassword: ''
+  })
   const [authHeader, setAuthHeader] = useState('')
   const [currentUser, setCurrentUser] = useState(null)
   const [requests, setRequests] = useState([])
   const [suppliers, setSuppliers] = useState([])
+  const [supplierPerformance, setSupplierPerformance] = useState([])
+  const [supplierPerformanceError, setSupplierPerformanceError] = useState('')
+  const [supplierReviewHistory, setSupplierReviewHistory] = useState([])
+  const [selectedReviewSupplier, setSelectedReviewSupplier] = useState(null)
+  const [reviewHistoryLoading, setReviewHistoryLoading] = useState(false)
+  const [reviewHistoryError, setReviewHistoryError] = useState('')
   const [activePage, setActivePage] = useState('Dashboard')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-
+  // Notification bell
+  const [notifications, setNotifications] = useState([])
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
+  const [showNotificationPanel, setShowNotificationPanel] = useState(false)
+  const [notificationLoading, setNotificationLoading] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
   // Purchase request states
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState(null)
@@ -64,6 +123,14 @@ function App() {
   const [supplierSearch, setSupplierSearch] = useState('')
   const [supplierStatusFilter, setSupplierStatusFilter] = useState('ALL')
   const [selectedSupplier, setSelectedSupplier] = useState(null)
+  const [supplierSection, setSupplierSection] = useState('ALL')
+  const [supplierApplications, setSupplierApplications] = useState([])
+  const [supplierApplicationsLoading, setSupplierApplicationsLoading] = useState(false)
+  const [supplierApplicationError, setSupplierApplicationError] = useState('')
+  const [supplierApplicationMessage, setSupplierApplicationMessage] = useState('')
+  const [rejectingSupplier, setRejectingSupplier] = useState(null)
+  const [supplierRejectionReason, setSupplierRejectionReason] = useState('')
+  const [supplierVerificationSaving, setSupplierVerificationSaving] = useState(false)
 
   // Supplier assignment (Procurement Manager only)
   const [assignmentRequest, setAssignmentRequest] = useState(null)
@@ -76,6 +143,13 @@ function App() {
 
   // Purchase Order Management states
   const [purchaseOrders, setPurchaseOrders] = useState([])
+  const [myReviewedPOs, setMyReviewedPOs] = useState([])
+  const [reviewingPO, setReviewingPO] = useState(null)
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewComments, setReviewComments] = useState('')
+  const [reviewSaving, setReviewSaving] = useState(false)
+  const [reviewError, setReviewError] = useState('')
+  const [reviewMessage, setReviewMessage] = useState('')
   const [poLoading, setPoLoading] = useState(false)
   const [poError, setPoError] = useState('')
   const [poMessage, setPoMessage] = useState('')
@@ -173,6 +247,14 @@ function App() {
       { name: 'Approvals', icon: '✓' },
       { name: 'Purchase Orders', icon: '▣' },
       { name: 'Help', icon: '?' }
+    ],
+
+    SUPPLIER: [
+      { name: 'Dashboard', icon: '▦' },
+      { name: 'Product Catalogue', icon: '▤' },
+      { name: 'Purchase Orders', icon: '▣' },
+      { name: 'Shipment Updates', icon: '↗' },
+      { name: 'Profile', icon: '♙' }
     ]
   }
 
@@ -326,6 +408,61 @@ const menuItems = roleMenus[currentUser?.role] || []
       setSignupLoading(false)
     }
   }
+  async function handleSupplierSignup(e) {
+    e.preventDefault()
+    setSignupError('')
+    setSignupMessage('')
+
+    const payload = {
+      supplierName: supplierSignupForm.supplierName.trim(),
+      contactPerson: supplierSignupForm.contactPerson.trim(),
+      email: supplierSignupForm.email.trim(),
+      phone: supplierSignupForm.phone.trim(),
+      address: supplierSignupForm.address.trim(),
+      category: supplierSignupForm.category.trim(),
+      password: supplierSignupForm.password
+    }
+
+    if (Object.values(payload).some(value => !String(value).trim())) {
+      setSignupError('Please fill in all supplier registration fields.')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
+      setSignupError('Please enter a valid email address.')
+      return
+    }
+    if (payload.password.length < 8) {
+      setSignupError('Password must contain at least 8 characters.')
+      return
+    }
+    if (payload.password !== supplierSignupForm.confirmPassword) {
+      setSignupError('Passwords do not match.')
+      return
+    }
+
+    setSignupLoading(true)
+    try {
+      const response = await fetch('/api/auth/supplier-signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setSignupMessage('Supplier application submitted. You can sign in after Admin verification.')
+      setSupplierSignupForm({
+        supplierName: '', contactPerson: '', email: '', phone: '',
+        address: '', category: '', password: '', confirmPassword: ''
+      })
+      setEmail(payload.email)
+      setSignupType('EMPLOYEE')
+      setShowSignup(false)
+    } catch (err) {
+      setSignupError(err.message || 'Unable to submit supplier registration.')
+    } finally {
+      setSignupLoading(false)
+    }
+  }
+
   // LOGOUT
   function handleLogout() {
     setAuthHeader('')
@@ -339,8 +476,199 @@ const menuItems = roleMenus[currentUser?.role] || []
     setCurrentUser(null)
     resetForm()
     resetSupplierForm()
+  } 
+  // NOTIFICATIONS
+  async function loadNotifications(showLoading = false) {
+    if (!authHeader) return
+    if (showLoading) setNotificationLoading(true)
+
+    try {
+      const [listResponse, countResponse] = await Promise.all([
+        fetch('/api/notifications', {
+          headers: { Authorization: authHeader }
+        }),
+        fetch('/api/notifications/unread-count', {
+          headers: { Authorization: authHeader }
+        })
+      ])
+
+      if (listResponse.status === 401 || countResponse.status === 401) {
+        handleLogout()
+        return
+      }
+
+      if (!listResponse.ok) {
+        throw new Error(await getErrorMessage(listResponse))
+      }
+
+      if (!countResponse.ok) {
+        throw new Error(await getErrorMessage(countResponse))
+      }
+
+      const list = await listResponse.json()
+      const countData = await countResponse.json()
+
+      const count = typeof countData === 'number'
+        ? countData
+        : Number(countData?.unreadCount ?? countData?.count ?? 0)
+
+      setNotifications(Array.isArray(list) ? list : [])
+      setUnreadNotificationCount(Number.isFinite(count) ? count : 0)
+      setNotificationError('')
+    } catch (err) {
+      setNotificationError(
+        err.message || 'Unable to load notifications.'
+      )
+    } finally {
+      if (showLoading) setNotificationLoading(false)
+    }
   }
 
+  // Refresh notifications every 20 seconds and when the user returns to the tab.
+  useEffect(() => {
+    if (!authHeader) {
+      setNotifications([])
+      setUnreadNotificationCount(0)
+      setShowNotificationPanel(false)
+      return undefined
+    }
+
+    loadNotifications()
+
+    const intervalId = window.setInterval(
+      () => loadNotifications(),
+      20000
+    )
+
+    const refreshOnFocus = () => {
+      if (document.visibilityState === 'visible') {
+        loadNotifications()
+      }
+    }
+
+    document.addEventListener('visibilitychange', refreshOnFocus)
+
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', refreshOnFocus)
+    }
+  }, [authHeader])
+
+  async function markNotificationAsRead(notificationId) {
+    try {
+      const response = await fetch(
+        `/api/notifications/${notificationId}/read`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: authHeader }
+        }
+      )
+
+      if (!response.ok) {
+        throw new Error(await getErrorMessage(response))
+      }
+
+      setNotifications(previous =>
+        previous.map(item =>
+          item.notificationId === notificationId
+            ? { ...item, unread: false }
+            : item
+        )
+      )
+
+      setUnreadNotificationCount(previous => Math.max(0, previous - 1))
+    } catch (err) {
+      setNotificationError(
+        err.message || 'Unable to update notification.'
+      )
+    }
+  }
+  async function markAllNotificationsAsRead() {
+    try {
+      const response = await fetch('/api/notifications/read-all', {
+        method: 'PATCH',
+        headers: { Authorization: authHeader }
+      })
+
+      if (!response.ok) {
+        throw new Error(await getErrorMessage(response))
+      }
+
+      setNotifications(previous =>
+        previous.map(item => ({ ...item, unread: false }))
+      )
+
+      setUnreadNotificationCount(0)
+      setNotificationError('')
+    } catch (err) {
+      setNotificationError(
+        err.message || 'Unable to mark notifications as read.'
+      )
+    }
+  }
+  async function openNotification(notification) {
+    if (notification.unread) {
+      await markNotificationAsRead(notification.notificationId)
+    }
+
+    const pageAliases = {
+      DASHBOARD: 'Dashboard',
+      PURCHASE_REQUESTS: 'Purchase Requests',
+      REQUESTS: 'Purchase Requests',
+      APPROVALS: 'Approvals',
+      PURCHASE_ORDERS: 'Purchase Orders',
+      SUPPLIERS: 'Suppliers',
+      SUPPLIER_APPLICATIONS: 'Suppliers',
+      TRACK_REQUESTS: 'Track Requests',
+      USER_MANAGEMENT: 'User Management',
+      HELP: 'Help',
+      ANALYTICS: 'Analytics'
+    }
+    const requestedPage = notification.targetPage || 'Dashboard'
+
+    const page =
+      pageAliases[
+        String(requestedPage).toUpperCase().replaceAll(' ', '_')
+      ] || requestedPage
+
+    const permittedPage = menuItems.some(
+      item => item.name === page || item.label === page
+    )
+
+    setActivePage(permittedPage ? page : 'Dashboard')
+    if (String(requestedPage).toUpperCase().replaceAll(' ', '_') === 'SUPPLIER_APPLICATIONS') {
+      setSupplierSection('APPLICATIONS')
+      loadSupplierApplications()
+    }
+    setShowNotificationPanel(false)
+
+    if (
+      page === 'Purchase Requests' ||
+      page === 'Approvals' ||
+      page === 'Track Requests'
+    ) {
+      loadRequests()
+    }
+
+    if (page === 'Purchase Orders' || page === 'Track Requests') loadPurchaseOrders()
+    if (page === 'Suppliers') loadSuppliers()
+    if (page === 'User Management') loadUsers()
+    if (page === 'Help') loadSupportQueries()
+  }
+
+  function formatNotificationTime(value) {
+    if (!value) return ''
+
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return ''
+
+    return date.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  }
   // PURCHASE REQUESTS
   async function loadRequests() {
     try {
@@ -393,7 +721,8 @@ const menuItems = roleMenus[currentUser?.role] || []
     const payload = {
       ...form,
       quantity: Number(form.quantity),
-      estimatedPrice: Number(form.estimatedPrice)
+      estimatedPrice: Number(form.estimatedPrice),
+      requiredDeliveryDate: form.requiredDeliveryDate
     }
 
     if (
@@ -402,6 +731,8 @@ const menuItems = roleMenus[currentUser?.role] || []
       !payload.itemName.trim() ||
       !payload.category.trim() ||
       !payload.justification.trim() ||
+      !payload.requiredDeliveryDate ||
+      payload.requiredDeliveryDate < getTodayDateString() ||
       payload.quantity <= 0 ||
       payload.estimatedPrice <= 0
     ) {
@@ -451,6 +782,7 @@ const menuItems = roleMenus[currentUser?.role] || []
       category: request.category || '',
       quantity: String(request.quantity ?? 1),
       estimatedPrice: String(request.estimatedPrice ?? ''),
+      requiredDeliveryDate: request.requiredDeliveryDate || '',
       justification: request.justification || ''
     })
 
@@ -470,7 +802,7 @@ const menuItems = roleMenus[currentUser?.role] || []
       const term = search.toLowerCase()
 
       const matchesSearch =
-        String(request.requestId).includes(term) ||
+        String(request.requestNumber ?? '').includes(term) || String(request.requestId ?? '').includes(term) ||
         (request.requesterName || '').toLowerCase().includes(term) ||
         (request.itemName || '').toLowerCase().includes(term) ||
         ((currentUser?.role === 'ADMIN' || currentUser?.role === 'PROCUREMENT_MANAGER') &&
@@ -487,8 +819,8 @@ const menuItems = roleMenus[currentUser?.role] || []
       return matchesSearch && matchesStatus && matchesDepartment
     })
     .sort((a, b) => {
-      if (sort === 'oldest') return a.requestId - b.requestId
-      if (sort === 'newest') return b.requestId - a.requestId
+      if (sort === 'oldest') return (a.requestNumber ?? a.requestId) - (b.requestNumber ?? b.requestId)
+      if (sort === 'newest') return (b.requestNumber ?? b.requestId) - (a.requestNumber ?? a.requestId)
       if (sort === 'quantityAsc') return a.quantity - b.quantity
       if (sort === 'quantityDesc') return b.quantity - a.quantity
       if (sort === 'priceAsc') return a.estimatedPrice - b.estimatedPrice
@@ -499,7 +831,40 @@ const menuItems = roleMenus[currentUser?.role] || []
   const pending = requests.filter(r => r.status === 'PENDING').length
   const approved = requests.filter(r => r.status === 'APPROVED').length
   const rejected = requests.filter(r => r.status === 'REJECTED').length
+  async function loadSupplierReviewHistory(supplier) {
+    setSelectedReviewSupplier(supplier)
+    setSupplierReviewHistory([])
+    setReviewHistoryError('')
+    setReviewHistoryLoading(true)
 
+    try {
+      const response = await fetch('/api/supplier-reviews', {
+        headers: { Authorization: authHeader }
+      })
+
+      if (!response.ok) {
+        throw new Error(await getErrorMessage(response))
+      }
+
+      const data = await response.json()
+
+      const filteredReviews = (Array.isArray(data) ? data : [])
+        .filter(review =>
+          Number(review.supplierId) === Number(supplier.supplierId)
+        )
+        .sort((a, b) =>
+          new Date(b.createdAt) - new Date(a.createdAt)
+        )
+
+      setSupplierReviewHistory(filteredReviews)
+    } catch (err) {
+      setReviewHistoryError(
+        err.message || 'Unable to load review history.'
+      )
+    } finally {
+      setReviewHistoryLoading(false)
+    }
+  }
   // SUPPLIERS
   async function loadSuppliers() {
     try {
@@ -520,8 +885,75 @@ const menuItems = roleMenus[currentUser?.role] || []
 
       const data = await response.json()
       setSuppliers(Array.isArray(data) ? data : [])
+      if (currentUser?.role === 'PROCUREMENT_MANAGER' || currentUser?.role === 'ADMIN') {
+        try {
+          const performanceResponse = await fetch('/api/supplier-reviews/performance', {
+            headers: { Authorization: authHeader }
+          })
+          if (performanceResponse.ok) {
+            const performanceData = await performanceResponse.json()
+            setSupplierPerformance(Array.isArray(performanceData) ? performanceData : [])
+            setSupplierPerformanceError('')
+          } else {
+            setSupplierPerformance([])
+            setSupplierPerformanceError(await getErrorMessage(performanceResponse))
+          }
+        } catch (performanceErr) {
+          setSupplierPerformanceError(performanceErr.message || 'Unable to load supplier performance.')
+        }
+      }
     } catch (err) {
       setSupplierError(err.message || 'Unable to load suppliers.')
+    }
+  }
+
+  async function loadSupplierApplications() {
+    try {
+      setSupplierApplicationsLoading(true)
+      setSupplierApplicationError('')
+      const response = await fetch('/api/suppliers/applications', {
+        headers: { Authorization: authHeader }
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      const data = await response.json()
+      setSupplierApplications(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setSupplierApplicationError(err.message || 'Unable to load applications.')
+    } finally {
+      setSupplierApplicationsLoading(false)
+    }
+  }
+
+  async function verifySupplierApplication(supplierId, decision, reason = '') {
+    if (decision === 'REJECT' && !reason.trim()) {
+      setSupplierApplicationError('Please enter a rejection reason.')
+      return
+    }
+    try {
+      setSupplierVerificationSaving(true)
+      setSupplierApplicationError('')
+      setSupplierApplicationMessage('')
+      const response = await fetch(`/api/suppliers/${supplierId}/verification`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ decision, reason: reason.trim() })
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setSupplierApplicationMessage(
+        decision === 'APPROVE'
+          ? 'Supplier application approved successfully.'
+          : 'Supplier application rejected.'
+      )
+      setRejectingSupplier(null)
+      setSupplierRejectionReason('')
+      await Promise.all([loadSupplierApplications(), loadSuppliers()])
+    } catch (err) {
+      setSupplierApplicationError(err.message || 'Unable to update application.')
+    } finally {
+      setSupplierVerificationSaving(false)
     }
   }
 
@@ -674,28 +1106,34 @@ const menuItems = roleMenus[currentUser?.role] || []
     return matchesSearch && matchesStatus
   })
 
-  // SUPPLIER ASSIGNMENT (PROCUREMENT MANAGER ONLY)
+  // SUPPLIER ASSIGNMENT (PROCUREMENT MANAGER ONLY) 
   async function loadAssignmentHistory(request) {
     setAssignmentRequest(request)
     setAssignmentHistory([])
     setAssignmentError('')
+    setAssignmentMessage('')
     setAssignmentSupplierId('')
+    setPoMessage('')
+    setPoError('')
     setAssignmentLoading(true)
     try {
       const response = await fetch(
         `/api/requests/${request.requestId}/supplier-assignments`,
         { headers: { Authorization: authHeader } }
       )
-      if (!response.ok) throw new Error(await getErrorMessage(response))
+      if (!response.ok) {
+        throw new Error(await getErrorMessage(response))
+      }
       const data = await response.json()
       setAssignmentHistory(Array.isArray(data) ? data : data ? [data] : [])
     } catch (err) {
-      setAssignmentError(err.message || 'Unable to load supplier assignment history.')
+      setAssignmentError(
+        err.message || 'Unable to load supplier assignment history.'
+      )
     } finally {
       setAssignmentLoading(false)
     }
   }
-
   async function submitSupplierAssignment(e) {
     e.preventDefault()
     if (!assignmentRequest || !assignmentSupplierId) {
@@ -733,7 +1171,7 @@ const menuItems = roleMenus[currentUser?.role] || []
   const currentAssignment = assignmentHistory.find(item => item.active) || assignmentHistory[0] || null
 
   // PURCHASE ORDER MANAGEMENT
-  const poStatusOrder = ['GENERATED', 'PLACED', 'ACKNOWLEDGED', 'SHIPPED', 'DELIVERED', 'COMPLETED']
+  const poStatusOrder = ['GENERATED', 'ACKNOWLEDGED', 'PLACED', 'SHIPPED', 'DELIVERY_REPORTED', 'DELIVERED', 'COMPLETED']
 
   async function loadPurchaseOrders() {
     setPoLoading(true)
@@ -749,10 +1187,44 @@ const menuItems = roleMenus[currentUser?.role] || []
       if (!response.ok) throw new Error(await getErrorMessage(response))
       const data = await response.json()
       setPurchaseOrders(Array.isArray(data) ? data : [])
+      if (['EMPLOYEE', 'DEPARTMENT_MANAGER'].includes(currentUser?.role)) {
+        const reviewedResponse = await fetch('/api/supplier-reviews/my-purchase-orders', {
+          headers: { Authorization: authHeader }
+        })
+        if (reviewedResponse.ok) {
+          const reviewedIds = await reviewedResponse.json()
+          setMyReviewedPOs(Array.isArray(reviewedIds) ? reviewedIds : [])
+        }
+      }
     } catch (err) {
       setPoError(err.message || 'Unable to load purchase orders.')
     } finally {
       setPoLoading(false)
+    }
+  }
+
+  async function submitSupplierProductReview(event) {
+    event.preventDefault()
+    if (!reviewingPO) return
+    setReviewSaving(true)
+    setReviewError('')
+    setReviewMessage('')
+    try {
+      const response = await fetch(`/api/supplier-reviews/purchase-orders/${reviewingPO.purchaseOrderId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ rating: Number(reviewRating), comments: reviewComments.trim() || null })
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setMyReviewedPOs(ids => [...ids, reviewingPO.purchaseOrderId])
+      setReviewMessage(`Your review for ${reviewingPO.itemName} has been submitted.`)
+      setReviewingPO(null)
+      setReviewComments('')
+      setReviewRating(5)
+    } catch (err) {
+      setReviewError(err.message || 'Unable to submit review.')
+    } finally {
+      setReviewSaving(false)
     }
   }
 
@@ -803,6 +1275,27 @@ const menuItems = roleMenus[currentUser?.role] || []
       setPoError(err.message || 'Unable to load purchase order history.')
     } finally {
       setPoHistoryLoading(false)
+    }
+  }
+
+  async function initiateSupplierPayment(po) {
+    setPoStatusSavingId(po.purchaseOrderId)
+    setPoError('')
+    setPoMessage('')
+    try {
+      const response = await fetch(`/api/purchase-orders/${po.purchaseOrderId}/payment/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ transactionReference: null, comments: null })
+      })
+      if (!response.ok) throw new Error(await getErrorMessage(response))
+      setPoMessage(`Payment for ${po.poNumber} has been initiated. Waiting for supplier confirmation.`)
+      setSelectedPO(previous => previous?.purchaseOrderId === po.purchaseOrderId ? { ...previous, paymentStatus: 'INITIATED' } : previous)
+      await loadPurchaseOrders()
+    } catch (err) {
+      setPoError(err.message || 'Unable to initiate supplier payment.')
+    } finally {
+      setPoStatusSavingId(null)
     }
   }
 
@@ -1148,7 +1641,7 @@ const menuItems = roleMenus[currentUser?.role] || []
       }
 
       setApprovalMessage(
-        `Request #${request.requestId} has been ${decision.toLowerCase()}.`
+        `Request PR-${String(request.requestNumber).padStart(4, '0')} has been ${decision.toLowerCase()}.`
       )
       setDecisionModal(null)
       setDecisionComments('')
@@ -1240,14 +1733,17 @@ const menuItems = roleMenus[currentUser?.role] || []
       setTrackingLoading(false)
     }
   }
+  // Approval queues contain only requests pending at the signed-in
+  // manager's stage. Completed decisions remain available in tracking.
   const approvalPageRequests = requests.filter(request => {
-    if (currentUser?.role === 'ADMIN') {
-      return true
-    }
+    if (currentUser?.role === 'ADMIN') return true
+    if (request.status !== 'PENDING') return false
 
     if (currentUser?.role === 'DEPARTMENT_MANAGER') {
-      return request.department?.toLowerCase() ===
-        currentUser.department?.toLowerCase()
+      return (
+        request.approvalStage === 'DEPARTMENT_MANAGER' &&
+        request.department?.toLowerCase() === currentUser.department?.toLowerCase()
+      )
     }
 
     if (currentUser?.role === 'PROCUREMENT_MANAGER') {
@@ -1289,8 +1785,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                 />
 
                 <label>Password</label>
-                <input
-                  type="password"
+                <PasswordInput
                   placeholder="Enter your password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
@@ -1330,98 +1825,63 @@ const menuItems = roleMenus[currentUser?.role] || []
           ) : (
             <>
               <h2>Create Account</h2>
+              <div className="supplier-section-tabs signup-type-tabs">
+                <button type="button" className={signupType === 'EMPLOYEE' ? 'active' : ''}
+                  onClick={() => { setSignupType('EMPLOYEE'); setSignupError('') }}>Employee</button>
+                <button type="button" className={signupType === 'SUPPLIER' ? 'active' : ''}
+                  onClick={() => { setSignupType('SUPPLIER'); setSignupError('') }}>Supplier</button>
+              </div>
               <p className="login-description">
-                Register as an employee to access ProcurePro.
+                {signupType === 'EMPLOYEE'
+                  ? 'Register as an employee to access ProcurePro.'
+                  : 'Register your business to become a ProcurePro supplier.'}
               </p>
 
-              <form onSubmit={handleSignup}>
-                <label>Full Name</label>
-                <input
-                  type="text"
-                  placeholder="Enter your full name"
-                  value={signupForm.fullName}
-                  onChange={e =>
-                    setSignupForm({
-                      ...signupForm,
-                      fullName: e.target.value
-                    })
-                  }
-                  required
-                />
-
-                <label>Email Address</label>
-                <input
-                  type="email"
-                  placeholder="Enter your email"
-                  value={signupForm.email}
-                  onChange={e =>
-                    setSignupForm({
-                      ...signupForm,
-                      email: e.target.value
-                    })
-                  }
-                  required
-                />
-
-                <label>Department</label>
-                <input
-                  type="text"
-                  placeholder="e.g. IT, Finance, HR"
-                  value={signupForm.department}
-                  onChange={e =>
-                    setSignupForm({
-                      ...signupForm,
-                      department: e.target.value
-                    })
-                  }
-                  required
-                />
-
-                <label>Password</label>
-                <input
-                  type="password"
-                  placeholder="At least 8 characters"
-                  minLength="8"
-                  value={signupForm.password}
-                  onChange={e =>
-                    setSignupForm({
-                      ...signupForm,
-                      password: e.target.value
-                    })
-                  }
-                  required
-                />
-
-                <label>Confirm Password</label>
-                <input
-                  type="password"
-                  placeholder="Re-enter your password"
-                  minLength="8"
-                  value={signupForm.confirmPassword}
-                  onChange={e =>
-                    setSignupForm({
-                      ...signupForm,
-                      confirmPassword: e.target.value
-                    })
-                  }
-                  required
-                />
-
-                <p className="form-hint">
-                  Your account will be registered as an Employee.
-                  You can sign in after Admin approval.
-                </p>
-
-                {signupError && (
-                  <div className="login-error">{signupError}</div>
+              <form onSubmit={signupType === 'EMPLOYEE' ? handleSignup : handleSupplierSignup}>
+                {signupType === 'EMPLOYEE' ? (
+                  <>
+                    <label>Full Name</label>
+                    <input type="text" placeholder="Enter your full name" value={signupForm.fullName}
+                      onChange={e => setSignupForm({ ...signupForm, fullName: e.target.value })} required />
+                    <label>Email Address</label>
+                    <input type="email" placeholder="Enter your email" value={signupForm.email}
+                      onChange={e => setSignupForm({ ...signupForm, email: e.target.value })} required />
+                    <label>Department</label>
+                    <input type="text" placeholder="e.g. IT, Finance, HR" value={signupForm.department}
+                      onChange={e => setSignupForm({ ...signupForm, department: e.target.value })} required />
+                    <label>Password</label>
+                    <PasswordInput placeholder="At least 8 characters" minLength="8" value={signupForm.password}
+                      onChange={e => setSignupForm({ ...signupForm, password: e.target.value })} required autoComplete="new-password" />
+                    <label>Confirm Password</label>
+                    <PasswordInput placeholder="Re-enter your password" minLength="8" value={signupForm.confirmPassword}
+                      onChange={e => setSignupForm({ ...signupForm, confirmPassword: e.target.value })} required autoComplete="new-password" />
+                    <p className="form-hint">Your account will be registered as an Employee and will wait for Admin approval.</p>
+                  </>
+                ) : (
+                  <>
+                    <label>Company / Supplier Name</label>
+                    <input value={supplierSignupForm.supplierName} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, supplierName: e.target.value })} required />
+                    <label>Contact Person</label>
+                    <input value={supplierSignupForm.contactPerson} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, contactPerson: e.target.value })} required />
+                    <label>Email Address</label>
+                    <input type="email" value={supplierSignupForm.email} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, email: e.target.value })} required />
+                    <label>Phone Number</label>
+                    <input type="tel" value={supplierSignupForm.phone} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, phone: e.target.value })} required />
+                    <label>Business Category</label>
+                    <input value={supplierSignupForm.category} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, category: e.target.value })} required />
+                    <label>Business Address</label>
+                    <input value={supplierSignupForm.address} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, address: e.target.value })} required />
+                    <label>Password</label>
+                    <PasswordInput minLength="8" value={supplierSignupForm.password} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, password: e.target.value })} required autoComplete="new-password" placeholder="At least 8 characters" />
+                    <label>Confirm Password</label>
+                    <PasswordInput minLength="8" value={supplierSignupForm.confirmPassword} onChange={e => setSupplierSignupForm({ ...supplierSignupForm, confirmPassword: e.target.value })} required autoComplete="new-password" placeholder="Re-enter your password" />
+                    <p className="form-hint">Your account remains pending until Admin verifies your business.</p>
+                  </>
                 )}
 
-                <button
-                  className="login-button"
-                  type="submit"
-                  disabled={signupLoading}
-                >
-                  {signupLoading ? 'Creating Account...' : 'Sign Up'}
+                {signupError && <div className="login-error">{signupError}</div>}
+                <button className="login-button" type="submit" disabled={signupLoading}>
+                  {signupLoading ? 'Submitting...' : signupType === 'EMPLOYEE' ? 'Sign Up' : 'Submit Supplier Application'}
                 </button>
               </form>
 
@@ -1562,8 +2022,109 @@ const menuItems = roleMenus[currentUser?.role] || []
             <h3>{activePage}</h3>
             <p>ProcurePro / {activePage}</p>
           </div>
-
           <div className="topbar-right">
+            <div className="notification-wrap">
+              <button
+                type="button"
+                className={`notification-bell ${showNotificationPanel ? 'is-open' : ''}`}
+                aria-label={`Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ''}`}
+                aria-expanded={showNotificationPanel}
+                onClick={() => {
+                  const nextOpen = !showNotificationPanel
+                  setShowNotificationPanel(nextOpen)
+
+                  if (nextOpen) loadNotifications(true)
+                }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+                </svg>
+
+                {unreadNotificationCount > 0 && (
+                  <span className="notification-count">
+                    {unreadNotificationCount > 99
+                      ? '99+'
+                      : unreadNotificationCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotificationPanel && (
+                <>
+                  <button
+                    className="notification-backdrop"
+                    aria-label="Close notifications"
+                    onClick={() => setShowNotificationPanel(false)}
+                  />
+
+                  <div className="notification-panel">
+                    <div className="notification-panel-header">
+                      <div>
+                        <strong>Notifications</strong>
+                        <span>
+                          {unreadNotificationCount
+                            ? `${unreadNotificationCount} unread`
+                            : 'You are all caught up'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="notification-mark-all"
+                        onClick={markAllNotificationsAsRead}
+                        disabled={unreadNotificationCount === 0}
+                      >
+                        Mark all read
+                      </button>
+                    </div>
+
+                    {notificationError && (
+                      <p className="notification-error">
+                        {notificationError}
+                      </p>
+                    )}
+
+                    {notificationLoading ? (
+                      <div className="notification-empty">
+                        Loading notifications…
+                      </div>
+                    ) : notifications.length === 0 ? (
+                      <div className="notification-empty">
+                        <span className="notification-empty-icon">♧</span>
+                        <strong>No notifications yet</strong>
+                        <span>
+                          Updates about your procurement activity will appear here.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="notification-list">
+                        {notifications.map(notification => (
+                          <button
+                            type="button"
+                            key={notification.notificationId}
+                            className={`notification-item ${
+                              notification.unread ? 'unread' : ''
+                            }`}
+                            onClick={() => openNotification(notification)}
+                          >
+                            <span className="notification-item-dot" />
+
+                            <span className="notification-item-content">
+                              <strong>{notification.title}</strong>
+                              <span>{notification.message}</span>
+                              <small>
+                                {formatNotificationTime(notification.createdAt)}
+                              </small>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
             <span className="system-status">
               <span className="status-dot"></span>
               Connected
@@ -1576,6 +2137,10 @@ const menuItems = roleMenus[currentUser?.role] || []
         </header>
 
         <section className="page-content">
+          {currentUser?.role === 'SUPPLIER' ? (
+            <SupplierPortal authHeader={authHeader} currentUser={currentUser} activePage={activePage} setActivePage={setActivePage} />
+          ) : (
+            <>
 
           {/* DASHBOARD */}
           {activePage === 'Dashboard' && (
@@ -1629,6 +2194,10 @@ const menuItems = roleMenus[currentUser?.role] || []
                 </div>
               </div>
 
+              {['ADMIN', 'PROCUREMENT_MANAGER'].includes(currentUser?.role) && (
+                <BudgetPanel authHeader={authHeader} role={currentUser.role} />
+              )}
+
               <div className="content-card">
                 <div className="card-heading">
                   <div>
@@ -1658,7 +2227,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                     <table className="request-table">
                       <thead>
                         <tr>
-                          <th>ID</th>
+                          <th>Request Number</th>
                           <th>Requester</th>
                           <th>Department</th>
                           <th>Item</th>
@@ -1670,7 +2239,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                       <tbody>
                         {requests.slice(0, 5).map(request => (
                           <tr key={request.requestId}>
-                            <td>{request.requestId}</td>
+                            <td>PR-{String(request.requestNumber).padStart(4, '0')}</td>
                             <td>{request.requesterName}</td>
                             <td>{request.department}</td>
                             <td>{request.itemName}</td>
@@ -1805,6 +2374,19 @@ const menuItems = roleMenus[currentUser?.role] || []
                     </div>
 
                     <div className="form-field">
+                      <label>Required Delivery Date *</label>
+                      <input
+                        type="date"
+                        name="requiredDeliveryDate"
+                        min={getTodayDateString()}
+                        value={form.requiredDeliveryDate || ''}
+                        onChange={handleFormChange}
+                        required
+                      />
+                      <small className="field-hint">Enter the latest date by which the items must arrive.</small>
+                    </div>
+
+                    <div className="form-field">
                       <label>Justification *</label>
                       <textarea
                         name="justification"
@@ -1839,7 +2421,7 @@ const menuItems = roleMenus[currentUser?.role] || []
               {selectedRequest && (
                 <div className="content-card details-card">
                   <div className="card-heading">
-                    <h3>Request Details — #{selectedRequest.requestId}</h3>
+                    <h3>Request Details — PR-{String(selectedRequest.requestNumber).padStart(4, '0')}</h3>
                     <button
                       className="view-button"
                       onClick={() => setSelectedRequest(null)}
@@ -1856,6 +2438,8 @@ const menuItems = roleMenus[currentUser?.role] || []
                     <p><strong>Category:</strong> {selectedRequest.category}</p>
                     <p><strong>Quantity:</strong> {selectedRequest.quantity}</p>
                     <p><strong>Unit Price:</strong> ₹{selectedRequest.estimatedPrice}</p>
+                    <p><strong>Required Delivery Date:</strong> {selectedRequest.requiredDeliveryDate || 'Not specified'}</p>
+                    {selectedRequest.sourcingStatus === 'REVIEW_REQUIRED' && <p><strong>Sourcing:</strong> Procurement Manager review required</p>}
                     <p>
                       <strong>Total Price:</strong> ₹
                       {(
@@ -1876,7 +2460,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="content-card assignment-card">
                   <div className="card-heading">
                     <div>
-                      <h3>Supplier Assignment — Request #{assignmentRequest.requestId}</h3>
+                      <h3>Supplier Assignment — Request PR-{String(assignmentRequest.requestNumber).padStart(4, '0')}</h3>
                       <p>{assignmentRequest.itemName} · {assignmentRequest.department} · {assignmentRequest.status}</p>
                     </div>
                     <button className="view-button" onClick={() => { setAssignmentRequest(null); setAssignmentHistory([]); setAssignmentError(''); setAssignmentMessage('') }}>Close</button>
@@ -1915,7 +2499,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                         <div className="po-generate-panel">
                           <div>
                             <strong>Supplier assignment completed</strong>
-                            <p>The assigned supplier will be carried automatically into the separate Purchase Order workspace.</p>
+                            <p>The selected supplier and purchase order details will appear in the Purchase Orders workspace.</p>
                           </div>
                           {purchaseOrders.some(po => Number(po.requestId) === Number(assignmentRequest.requestId)) ? (
                             <button className="primary-button" type="button" onClick={async () => {
@@ -1938,8 +2522,6 @@ const menuItems = roleMenus[currentUser?.role] || []
                           )}
                         </div>
                       )}
-                      {poError && <div className="login-error">{poError}</div>}
-                      {poMessage && <div className="success-message">{poMessage}</div>}
                       {assignmentHistory.length > 0 && (
                         <div className="assignment-history">
                           <strong>Assignment History</strong>
@@ -2020,12 +2602,14 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <table className="request-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>Request Number</th>
                         <th>Requester</th>
                         <th>Department</th>
                         <th>Item</th>
                         <th>Quantity</th>
                         <th>Unit Price</th>
+                        <th>Required By</th>
+                        <th>Sourcing</th>
                         <th>Status</th>
                         <th>Actions</th>
                       </tr>
@@ -2034,12 +2618,14 @@ const menuItems = roleMenus[currentUser?.role] || []
                     <tbody>
                       {filteredRequests.map(request => (
                         <tr key={request.requestId}>
-                          <td>#{request.requestId}</td>
+                          <td>PR-{String(request.requestNumber).padStart(4, '0')}</td>
                           <td>{request.requesterName}</td>
                           <td>{request.department}</td>
                           <td>{request.itemName}</td>
                           <td>{request.quantity}</td>
                           <td>₹{request.estimatedPrice}</td>
+                          <td>{request.requiredDeliveryDate || '—'}</td>
+                          <td>{request.sourcingStatus === 'REVIEW_REQUIRED' ? <span className="request-status pending">Review Required</span> : request.sourcingStatus === 'AUTO_ASSIGNED' ? <span className="request-status approved">Supplier selected</span> : <span className="request-status pending">{request.sourcingStatus === 'AWAITING_APPROVAL' ? 'Awaiting approval' : request.sourcingStatus || 'Awaiting approval'}</span>}</td>
                           <td>
                             <span
                               className={`request-status ${
@@ -2059,7 +2645,9 @@ const menuItems = roleMenus[currentUser?.role] || []
 
                               {currentUser?.role === 'PROCUREMENT_MANAGER' &&
                                 request.status === 'APPROVED' &&
-                                request.approvalStage === 'COMPLETED' && (
+                                request.approvalStage === 'COMPLETED' &&
+                                request.sourcingStatus !== 'AUTO_ASSIGNED' &&
+                                !purchaseOrders.some(po => Number(po.requestId) === Number(request.requestId)) && ( 
                                   <button onClick={() => { loadSuppliers(); loadPurchaseOrders(); loadAssignmentHistory(request) }}>
                                     Assign Supplier
                                   </button>
@@ -2098,23 +2686,149 @@ const menuItems = roleMenus[currentUser?.role] || []
               <div className="welcome-section">
                 <div>
                   <h1>Supplier Management</h1>
-                  <p>{currentUser?.role === 'ADMIN' ? 'Add, edit and manage supplier records.' : 'View active suppliers available for procurement assignments.'}</p>
+                  <p>{currentUser?.role === 'ADMIN' ? 'Review supplier applications and manage approved supplier records.' : 'Compare active suppliers, product ratings and procurement performance.'}</p>
                 </div>
 
-                {currentUser?.role === 'ADMIN' && (
-                  <button
-                    className="primary-button"
-                    onClick={() => {
-                      resetSupplierForm()
-                      setShowSupplierForm(true)
-                      setSupplierMessage('')
-                    }}
-                  >
-                    + Add Supplier
-                  </button>
-                )}
+
               </div>
 
+              {currentUser?.role === 'PROCUREMENT_MANAGER' && (
+                <div className="content-card supplier-performance-card">
+                  <div className="card-heading">
+                    <div>
+                      <h3>Supplier Performance & Product Reviews</h3>
+                      <p>Verified ratings from completed purchase orders. Suppliers without reviews are shown as not yet rated.</p>
+                    </div>
+                    <button className="refresh-button" onClick={loadSuppliers}>Refresh</button>
+                  </div>
+                  {supplierPerformanceError && <div className="login-error">{supplierPerformanceError}</div>}                
+                  <div className="table-wrapper">
+                  <table className="request-table">
+                    <thead>
+                      <tr>
+                        <th>Supplier</th>
+                        <th>Total Reviews</th>
+                        <th>Overall Rating</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {supplierPerformance.map(item => (
+                        <tr key={item.supplierId}>
+                          <td>{item.supplierName}</td>
+
+                          <td>{item.reviewCount}</td>
+
+                          <td>
+                            {item.reviewCount
+                              ? `★ ${Number(item.averageRating).toFixed(2)} / 5`
+                              : 'Not yet rated'}
+                          </td>
+
+                          <td>
+                            <button
+                              type="button"
+                              className="review-history-button"
+                              onClick={() => loadSupplierReviewHistory(item)}
+                            >
+                              View Review History
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+
+                      {supplierPerformance.length === 0 && (
+                        <tr>
+                          <td colSpan="4" className="no-records">
+                            No supplier performance records available.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                </div>
+              )}
+              {selectedReviewSupplier && (
+                <div
+                  className="review-history-overlay"
+                  onClick={() => setSelectedReviewSupplier(null)}
+                >
+                  <div
+                    className="review-history-modal"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <div className="review-history-header">
+                      <div>
+                        <h2>Review History</h2>
+                        <p>{selectedReviewSupplier.supplierName}</p>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="review-history-close"
+                        onClick={() => setSelectedReviewSupplier(null)}
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    {reviewHistoryLoading && (
+                      <p className="no-records">Loading review history...</p>
+                    )}
+
+                    {reviewHistoryError && (
+                      <div className="login-error">{reviewHistoryError}</div>
+                    )}
+
+                    {!reviewHistoryLoading &&
+                      !reviewHistoryError &&
+                      supplierReviewHistory.length === 0 && (
+                        <p className="no-records">
+                          No reviews have been submitted for this supplier yet.
+                        </p>
+                      )}
+
+                    {!reviewHistoryLoading &&
+                      supplierReviewHistory.length > 0 && (
+                        <div className="review-history-list">
+                          {supplierReviewHistory.map(review => (
+                            <div className="review-history-item" key={review.reviewId}>
+                              <div className="review-history-item-top">
+                                <div>
+                                  <h4>{review.productName}</h4>
+                                  <p>PO: {review.poNumber || '—'}</p>
+                                </div>
+
+                                <span className="review-history-rating">
+                                  ★ {review.rating}/5
+                                </span>
+                              </div>
+
+                              <p>
+                                <strong>Reviewer:</strong> {review.reviewerName || '—'}
+                              </p>
+
+                              <p>
+                                <strong>Date:</strong>{' '}
+                                {review.createdAt
+                                  ? new Date(review.createdAt).toLocaleDateString('en-IN')
+                                  : '—'}
+                              </p>
+
+                              {review.comments && (
+                                <p className="review-history-comments">
+                                  {review.comments}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                  </div>
+                </div>
+              )}
               {supplierMessage && (
                 <div className="success-message">{supplierMessage}</div>
               )}
@@ -2123,112 +2837,20 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="login-error">{supplierError}</div>
               )}
 
-              {currentUser?.role === 'ADMIN' && showSupplierForm && (
-                <div className="content-card request-form-card">
-                  <div className="card-heading">
-                    <div>
-                      <h3>
-                        {editingSupplierId
-                          ? 'Edit Supplier'
-                          : 'Add New Supplier'}
-                      </h3>
-                      <p>Enter the supplier's contact and business information.</p>
-                    </div>
-
-                    <button
-                      className="view-button"
-                      onClick={resetSupplierForm}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-
-                  <form
-                    className="request-form"
-                    onSubmit={handleSupplierSubmit}
-                  >
-                    <div className="form-grid">
-                      <div className="form-field">
-                        <label>Supplier Name *</label>
-                        <input
-                          name="supplierName"
-                          value={supplierForm.supplierName}
-                          onChange={handleSupplierChange}
-                          required
-                        />
-                      </div>
-
-                      <div className="form-field">
-                        <label>Contact Person *</label>
-                        <input
-                          name="contactPerson"
-                          value={supplierForm.contactPerson}
-                          onChange={handleSupplierChange}
-                          required
-                        />
-                      </div>
-
-                      <div className="form-field">
-                        <label>Email Address *</label>
-                        <input
-                          type="email"
-                          name="email"
-                          value={supplierForm.email}
-                          onChange={handleSupplierChange}
-                          required
-                        />
-                      </div>
-
-                      <div className="form-field">
-                        <label>Phone Number *</label>
-                        <input
-                          type="tel"
-                          name="phone"
-                          value={supplierForm.phone}
-                          onChange={handleSupplierChange}
-                          placeholder="Enter mobile number"
-                          pattern="^(?:(?:\+91|91)[ -]?)?[6-9][0-9]{9}$"
-                          title="Invalid mobile number."
-                          maxLength={15}
-                          autoComplete="tel"
-                          required
-                        />
-                      </div>
-
-                      <div className="form-field">
-                        <label>Category *</label>
-                        <input
-                          name="category"
-                          placeholder="e.g. IT Equipment"
-                          value={supplierForm.category}
-                          onChange={handleSupplierChange}
-                          required
-                        />
-                      </div>
-
-                      <div className="form-field">
-                        <label>Address *</label>
-                        <input
-                          name="address"
-                          value={supplierForm.address}
-                          onChange={handleSupplierChange}
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    {supplierError && (
-                      <div className="login-error">{supplierError}</div>
-                    )}
-
-                    <button className="primary-button" type="submit">
-                      {editingSupplierId
-                        ? 'Update Supplier'
-                        : 'Save Supplier'}
-                    </button>
-                  </form>
+              {currentUser?.role === 'ADMIN' && (
+                <div className="supplier-section-tabs">
+                  <button type="button" className={supplierSection === 'ALL' ? 'active' : ''}
+                    onClick={() => { setSupplierSection('ALL'); setSupplierApplicationError(''); setSupplierApplicationMessage('') }}>
+                    All Suppliers
+                  </button>
+                  <button type="button" className={supplierSection === 'APPLICATIONS' ? 'active' : ''}
+                    onClick={() => { setSupplierSection('APPLICATIONS'); setSupplierApplicationMessage(''); loadSupplierApplications() }}>
+                    Applications {supplierApplications.length > 0 && <span className="supplier-tab-count">{supplierApplications.length}</span>}
+                  </button>
                 </div>
               )}
+
+              {(currentUser?.role !== 'ADMIN' || supplierSection === 'ALL') && <>
 
               <div className="stats-grid">
                 <div className="stat-card">
@@ -2324,7 +2946,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <table className="request-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>Supplier ID</th>
                         <th>Supplier Name</th>
                         <th>Contact Person</th>
                         <th>Email</th>
@@ -2365,12 +2987,11 @@ const menuItems = roleMenus[currentUser?.role] || []
 
                               {currentUser?.role === 'ADMIN' && (
                                 <>
-                                  <button onClick={() => startSupplierEdit(supplier)}>
-                                    Edit
-                                  </button>
-                                  <button onClick={() => changeSupplierStatus(supplier)}>
-                                    {supplier.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                                  </button>
+                                  {['ACTIVE', 'INACTIVE'].includes(supplier.status) && (
+                                    <button onClick={() => changeSupplierStatus(supplier)}>
+                                      {supplier.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -2389,6 +3010,55 @@ const menuItems = roleMenus[currentUser?.role] || []
                   </table>
                 </div>
               </div>
+              </>}
+
+              {currentUser?.role === 'ADMIN' && supplierSection === 'APPLICATIONS' && (
+                <div className="content-card">
+                  <div className="card-heading">
+                    <div><h3>Supplier Applications</h3><p>Review and verify newly registered suppliers.</p></div>
+                    <button className="refresh-button" onClick={loadSupplierApplications} disabled={supplierApplicationsLoading}>
+                      {supplierApplicationsLoading ? 'Loading...' : 'Refresh'}
+                    </button>
+                  </div>
+                  {supplierApplicationMessage && <div className="success-message">{supplierApplicationMessage}</div>}
+                  {supplierApplicationError && <div className="login-error">{supplierApplicationError}</div>}
+                  {supplierApplicationsLoading ? <p className="no-records">Loading applications...</p> :
+                    supplierApplications.length === 0 ? <p className="no-records">No pending supplier applications.</p> : (
+                      <div className="table-wrapper">
+                        <table className="request-table">
+                          <thead><tr><th>Request Number</th><th>Supplier</th><th>Contact Person</th><th>Email</th><th>Phone</th><th>Category</th><th>Address</th><th>Actions</th></tr></thead>
+                          <tbody>{supplierApplications.map(application => (
+                            <tr key={application.supplierId}>
+                              <td>#{application.supplierId}</td><td>{application.supplierName}</td><td>{application.contactPerson}</td>
+                              <td>{application.email}</td><td>{application.phone}</td><td>{application.category}</td><td>{application.address}</td>
+                              <td><div className="table-actions">
+                                <button disabled={supplierVerificationSaving} onClick={() => verifySupplierApplication(application.supplierId, 'APPROVE')}>Approve</button>
+                                <button disabled={supplierVerificationSaving} onClick={() => { setRejectingSupplier(application); setSupplierRejectionReason(''); setSupplierApplicationError('') }}>Reject</button>
+                              </div></td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                    )}
+                </div>
+              )}
+
+              {rejectingSupplier && currentUser?.role === 'ADMIN' && (
+                <div className="supplier-rejection-backdrop">
+                  <div className="content-card supplier-rejection-modal">
+                    <div className="card-heading"><div><h3>Reject Supplier Application</h3><p>{rejectingSupplier.supplierName}</p></div>
+                      <button className="view-button" onClick={() => setRejectingSupplier(null)}>Cancel</button>
+                    </div>
+                    <label>Reason for rejection *</label>
+                    <textarea rows={4} value={supplierRejectionReason} onChange={e => setSupplierRejectionReason(e.target.value)} placeholder="Enter the reason for rejection..." />
+                    <button className="primary-button" disabled={supplierVerificationSaving || !supplierRejectionReason.trim()}
+                      onClick={() => verifySupplierApplication(rejectingSupplier.supplierId, 'REJECT', supplierRejectionReason)}>
+                      {supplierVerificationSaving ? 'Submitting...' : 'Confirm Rejection'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
             </>
           )}
 
@@ -2457,14 +3127,14 @@ const menuItems = roleMenus[currentUser?.role] || []
 
                       <div className="form-field">
                         <label>{editingUserId ? 'New Password (optional)' : 'Password *'}</label>
-                        <input
-                          type="password"
+                        <PasswordInput
                           name="password"
                           value={userForm.password}
                           onChange={handleUserChange}
                           minLength="8"
                           required={!editingUserId}
                           placeholder={editingUserId ? 'Leave blank to keep current password' : 'At least 8 characters'}
+                          autoComplete="new-password"
                         />
                       </div>
 
@@ -2570,7 +3240,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <table className="request-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>User ID</th>
                         <th>Name</th>
                         <th>Email</th>
                         <th>Department</th>
@@ -2658,7 +3328,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                       <table className="request-table">
                         <thead>
                           <tr>
-                            <th>Request ID</th>
+                            <th>Request Number</th>
                             <th>Item</th>
                             <th>Quantity</th>
                             <th>Department</th>
@@ -2671,7 +3341,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                         <tbody>
                           {requests.map(request => (
                             <tr key={request.requestId}>
-                              <td>#{request.requestId}</td>
+                              <td>PR-{String(request.requestNumber).padStart(4, '0')}</td>
                               <td>{request.itemName}</td>
                               <td>{request.quantity}</td>
                               <td>{request.department}</td>
@@ -2713,7 +3383,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                       <div className="card-heading">
                         <div>
                           <h3>
-                            Request Progress — #{trackingRequest.requestId}
+                            Request Progress — PR-{String(trackingRequest.requestNumber).padStart(4, '0')}
                           </h3>
                           <p>
                             {trackingRequest.itemName} ·{' '}
@@ -2750,6 +3420,8 @@ const menuItems = roleMenus[currentUser?.role] || []
                           <strong>Unit Price:</strong> ₹
                           {trackingRequest.estimatedPrice}
                         </p>
+                        <p><strong>Required Delivery Date:</strong> {trackingRequest.requiredDeliveryDate || 'Not specified'}</p>
+                        {trackingRequest.sourcingStatus === 'REVIEW_REQUIRED' && <p><strong>Sourcing:</strong> Procurement Manager review required</p>}
                         <p>
                           <strong>Total Estimated Price:</strong> ₹
                           {(
@@ -2762,9 +3434,8 @@ const menuItems = roleMenus[currentUser?.role] || []
                           {trackingRequest.status}
                         </p>
                         <p>
-                          <strong>Current Stage:</strong>{' '}
-                          {(trackingRequest.approvalStage || '')
-                            .replaceAll('_', ' ')}
+                          <strong>Approval Progress:</strong>{' '}
+                          {trackingRequest.approvalStage === 'COMPLETED' ? 'Both approvals completed' : trackingRequest.approvalStage === 'DEPARTMENT_MANAGER' ? 'Awaiting Department Manager' : trackingRequest.approvalStage === 'PROCUREMENT_MANAGER' ? 'Awaiting Procurement Manager' : 'In progress'}
                         </p>
                       </div>
 
@@ -2885,8 +3556,12 @@ const menuItems = roleMenus[currentUser?.role] || []
                               {
                                 title: 'Supplier Assignment',
                                 description: trackingAssignment
-                                  ? `${trackingAssignment.supplierName} assigned${trackingAssignment.assignedAt ? ` on ${new Date(trackingAssignment.assignedAt).toLocaleString()}` : ''}.`
-                                  : trackingRequest.status === 'APPROVED' ? 'Waiting for Procurement Manager to assign a supplier.' : 'Available after both approvals.',
+                                  ? `Selected supplier: ${trackingAssignment.supplierName}${trackingAssignment.assignedAt ? ` · ${new Date(trackingAssignment.assignedAt).toLocaleString()}` : ''}.`
+                                  : trackingRequest.sourcingStatus === 'REVIEW_REQUIRED'
+                                    ? 'Procurement Manager review required because no eligible supplier meets the sourcing requirements.'
+                                    : trackingRequest.status === 'APPROVED'
+                                      ? 'Supplier selection is in progress.'
+                                      : 'Available after both approvals.',
                                 state: trackingAssignment ? 'completed' : 'upcoming'
                               },
                               ...poStatusOrder.map((status, statusIndex) => {
@@ -2897,6 +3572,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                                   PLACED: 'Order Placed with Supplier',
                                   ACKNOWLEDGED: 'Supplier Acknowledgement',
                                   SHIPPED: 'Goods Shipped',
+                                  DELIVERY_REPORTED: 'Supplier Delivery Reported',
                                   DELIVERED: 'Delivery Confirmation',
                                   COMPLETED: 'Purchase Order Completed'
                                 }
@@ -2985,11 +3661,19 @@ const menuItems = roleMenus[currentUser?.role] || []
                           <div>
                             <h3>Purchase Order Available</h3>
                             <p>{trackingPO.poNumber} · {trackingPO.supplierName}</p>
+                            <small>Expected delivery: {trackingPO.expectedDeliveryDate || 'Not available'}</small>
                           </div>
                           <span className={`request-status ${trackingPO.status === 'COMPLETED' ? 'approved' : 'in-progress'}`}>{trackingPO.status.replaceAll('_', ' ')}</span>
                         </div>
                         <p className="tracking-po-summary">Your request has a purchase order. Open its details to view supplier information, order value, delivery date and the complete status history.</p>
-                        <button className="primary-button" onClick={() => loadPOHistory(trackingPO)}>View Purchase Order Details</button>
+                        <div className="table-actions">
+                          <button className="primary-button" onClick={() => loadPOHistory(trackingPO)}>View Purchase Order Details</button>
+                          {trackingPO.status === 'COMPLETED' &&
+                            currentUser?.role === 'EMPLOYEE' &&
+                            !myReviewedPOs.includes(trackingPO.purchaseOrderId) && (
+                              <button onClick={() => { setReviewingPO(trackingPO); setReviewError(''); setReviewRating(5); setReviewComments('') }}>Review Product</button>
+                            )}
+                        </div>
                       </div>
                     )}
                   </>
@@ -3029,41 +3713,20 @@ const menuItems = roleMenus[currentUser?.role] || []
               <div className="stats-grid">
                 <div className="stat-card">
                   <div className="stat-top">
-                    <span>{currentUser?.role === 'ADMIN' ? 'Requests Monitored' : 'Requests Shown'}</span>
+                    <span>{currentUser?.role === 'ADMIN' ? 'Requests Monitored' : 'Pending My Decision'}</span>
                     <span className="stat-icon purple">▤</span>
                   </div>
                   <h2>{approvalPageRequests.length}</h2>
-                  <p>{currentUser?.role === 'ADMIN' ? 'All requests across the system' : 'Requests available to review'}</p>
+                  <p>{currentUser?.role === 'ADMIN' ? 'All requests across the system' : 'Requests awaiting action at your approval stage'}</p>
                 </div>
-
-                {currentUser?.role !== 'ADMIN' && (
-                <div className="stat-card">
-                  <div className="stat-top">
-                    <span>Awaiting My Approval</span>
-                    <span className="stat-icon orange">◷</span>
-                  </div>
-                  <h2>
-                    {approvalPageRequests.filter(request =>
-                      request.status === 'PENDING' &&
-                      (
-                        (currentUser?.role === 'DEPARTMENT_MANAGER' &&
-                          request.approvalStage === 'DEPARTMENT_MANAGER') ||
-                        (currentUser?.role === 'PROCUREMENT_MANAGER' &&
-                          request.approvalStage === 'PROCUREMENT_MANAGER')
-                      )
-                    ).length}
-                  </h2>
-                  <p>Pending decisions at your stage</p>
-                </div>
-                )}
               </div>
 
               <div className="content-card">
                 <div className="card-heading">
                   <div>
-                    <h3>{currentUser?.role === 'ADMIN' ? 'All Purchase Requests — Read Only' : 'Purchase Request Approval Queue'}</h3>
+                    <h3>{currentUser?.role === 'ADMIN' ? 'All Purchase Requests — Read Only' : 'Pending Purchase Request Approvals'}</h3>
                     <p>
-                      {approvalPageRequests.length} request(s) available
+                      {approvalPageRequests.length} {approvalPageRequests.length === 1 ? 'request' : 'requests'} {currentUser?.role === 'ADMIN' ? 'monitored' : 'awaiting your decision'}
                     </p>
                   </div>
                 </div>
@@ -3072,7 +3735,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <table className="request-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
+                        <th>Request Number</th>
                         <th>Requester</th>
                         <th>Department</th>
                         <th>Item</th>
@@ -3097,7 +3760,7 @@ const menuItems = roleMenus[currentUser?.role] || []
 
                         return (
                           <tr key={request.requestId}>
-                            <td>#{request.requestId}</td>
+                            <td>PR-{String(request.requestNumber).padStart(4, '0')}</td>
                             <td>{request.requesterName}</td>
                             <td>{request.department}</td>
                             <td>{request.itemName}</td>
@@ -3152,7 +3815,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="content-card approval-details-card">
                   <div className="card-heading">
                     <div>
-                      <h3>Request Details — #{approvalDetailsRequest.requestId}</h3>
+                      <h3>Request Details — PR-{String(approvalDetailsRequest.requestNumber).padStart(4, '0')}</h3>
                       <p>Review all information before making a decision.</p>
                     </div>
                     <button className="view-button" onClick={() => setApprovalDetailsRequest(null)}>Close</button>
@@ -3187,7 +3850,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                     <div className="card-heading">
                       <div>
                         <h3>{decisionModal.decision === 'APPROVED' ? 'Confirm Approval' : 'Reject Request'}</h3>
-                        <p>Request #{decisionModal.request.requestId} · {decisionModal.request.itemName}</p>
+                        <p>PR-{String(decisionModal.request.requestNumber).padStart(4, '0')} · {decisionModal.request.itemName}</p>
                       </div>
                       <button className="view-button" onClick={() => setDecisionModal(null)}>Close</button>
                     </div>
@@ -3212,8 +3875,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <div className="card-heading">
                     <div>
                       <h3>
-                        Approval History — Request #
-                        {selectedApprovalRequest.requestId}
+                        Approval History — Request PR-{String(selectedApprovalRequest.requestNumber).padStart(4, '0')}
                       </h3>
                       <p>
                         {selectedApprovalRequest.itemName} ·
@@ -3309,7 +3971,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="content-card po-create-card">
                   <div className="card-heading"><div><h3>Create Purchase Order</h3><p>Formalise the approved request using its already assigned supplier.</p></div><button className="view-button" onClick={() => { setPoDraftRequest(null); setPoDraftAssignment(null) }}>Close</button></div>
                   <div className="po-document-grid">
-                    <div><span>Request ID</span><strong>PR-{String(poDraftRequest.requestId).padStart(3, '0')}</strong></div>
+                    <div><span>Request Number</span><strong>PR-{String(poDraftRequest.requestNumber).padStart(4, '0')}</strong></div>
                     <div><span>Item</span><strong>{poDraftRequest.itemName}</strong></div>
                     <div><span>Department</span><strong>{poDraftRequest.department}</strong></div>
                     <div><span>Requested by</span><strong>{poDraftRequest.requesterName}</strong></div>
@@ -3339,25 +4001,32 @@ const menuItems = roleMenus[currentUser?.role] || []
                 ) : (
                   <div className="table-wrapper">
                     <table className="request-table">
-                      <thead><tr><th>PO Number</th><th>Request</th><th>Item</th><th>Supplier</th><th>Department</th><th>Total Amount</th><th>Expected Delivery</th><th>Status</th><th>Actions</th></tr></thead>
+                      <thead><tr><th>PO Number</th><th>Request</th><th>Item</th><th>Supplier</th><th>Department</th><th>Total Amount</th><th>Payment</th><th>Expected Delivery</th><th>Status</th><th>Actions</th></tr></thead>
                       <tbody>
                         {purchaseOrders.map(po => {
                           const statusIndex = poStatusOrder.indexOf(po.status)
                           const nextStatus = poStatusOrder[statusIndex + 1]
-                          const canUpdateNext = currentUser?.role === 'PROCUREMENT_MANAGER' && ['PLACED', 'ACKNOWLEDGED', 'SHIPPED', 'COMPLETED'].includes(nextStatus) || ['EMPLOYEE', 'DEPARTMENT_MANAGER'].includes(currentUser?.role) && nextStatus === 'DELIVERED'
+                          const canUpdateNext = currentUser?.role === 'PROCUREMENT_MANAGER' && nextStatus === 'COMPLETED' || currentUser?.role === 'EMPLOYEE' && nextStatus === 'DELIVERED'
                           return (
                             <tr key={po.purchaseOrderId}>
                               <td><strong>{po.poNumber}</strong></td>
-                              <td>#{po.requestId}</td>
+                              <td>PR-{String(po.requestNumber).padStart(4, '0')}</td>
                               <td>{po.itemName}<small className="po-subtext">Qty: {po.quantity}</small></td>
                               <td>{po.supplierName}</td>
                               <td>{po.department}</td>
                               <td>₹{Number(po.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                              <td><span className={`request-status ${po.paymentStatus === 'CONFIRMED' ? 'approved' : po.paymentStatus === 'INITIATED' ? 'pending' : ''}`}>{(po.paymentStatus || 'NOT_INITIATED').replaceAll('_', ' ')}</span></td>
                               <td>{po.expectedDeliveryDate || '—'}</td>
-                              <td><span className={`request-status ${po.status === 'COMPLETED' ? 'approved' : po.status === 'GENERATED' ? 'pending' : 'in-progress'}`}>{po.status.replaceAll('_', ' ')}</span></td>
+                              <td><span className={`request-status ${po.status === 'COMPLETED' ? 'approved' : po.status === 'GENERATED' ? 'pending' : 'in-progress'}`}>{po.status === 'DELIVERY_REPORTED' ? 'DELIVERY REPORTED' : po.status.replaceAll('_', ' ')}</span></td>
                               <td><div className="table-actions po-actions">
                                 <button onClick={() => loadPOHistory(po)}>View History</button>
-                                {canUpdateNext && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => advancePurchaseOrder(po)}>{poStatusSavingId === po.purchaseOrderId ? 'Saving...' : nextStatus === 'DELIVERED' ? 'Confirm Delivery' : nextStatus === 'ACKNOWLEDGED' ? 'Record Supplier Confirmation' : nextStatus === 'SHIPPED' ? 'Record Shipment' : nextStatus === 'COMPLETED' ? 'Complete Order' : 'Place Order'}</button>}
+                                {po.status === 'COMPLETED' &&
+                                  currentUser?.role === 'EMPLOYEE' &&
+                                  !myReviewedPOs.includes(po.purchaseOrderId) && (
+                                    <button onClick={() => { setReviewingPO(po); setReviewError(''); setReviewRating(5); setReviewComments('') }}>Review Product</button>
+                                  )}
+                                {currentUser?.role === 'PROCUREMENT_MANAGER' && po.status === 'ACKNOWLEDGED' && po.paymentStatus === 'NOT_INITIATED' && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => initiateSupplierPayment(po)}>{poStatusSavingId === po.purchaseOrderId ? 'Saving...' : 'Initiate Payment'}</button>}
+                                {canUpdateNext && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => advancePurchaseOrder(po)}>{poStatusSavingId === po.purchaseOrderId ? 'Saving...' : nextStatus === 'DELIVERED' ? 'Confirm Delivery' : nextStatus === 'COMPLETED' ? 'Complete Order' : `Update to ${nextStatus.replaceAll('_', ' ')}`}</button>}
                               </div></td>
                             </tr>
                           )
@@ -3371,6 +4040,36 @@ const menuItems = roleMenus[currentUser?.role] || []
 
             </>
           )}
+
+              {reviewMessage && <div className="success-message">{reviewMessage}</div>}
+              {reviewingPO && (
+                <div className="po-modal-backdrop">
+                  <div className="content-card supplier-review-modal">
+                    <div className="card-heading">
+                      <div><h3>Review Purchased Product</h3><p>{reviewingPO.itemName} · {reviewingPO.supplierName} · {reviewingPO.poNumber}</p></div>
+                      <button type="button" className="view-button" onClick={() => setReviewingPO(null)}>Close</button>
+                    </div>
+                    {reviewError && <div className="login-error">{reviewError}</div>}
+                    <form className="request-form" onSubmit={submitSupplierProductReview}>
+                      <div className="form-field">
+                        <label>Product rating *</label>
+                        <select value={reviewRating} onChange={e => setReviewRating(Number(e.target.value))}>
+                          <option value={5}>5 - Excellent</option>
+                          <option value={4}>4 - Good</option>
+                          <option value={3}>3 - Average</option>
+                          <option value={2}>2 - Poor</option>
+                          <option value={1}>1 - Very poor</option>
+                        </select>
+                      </div>
+                      <div className="form-field">
+                        <label>Review (optional)</label>
+                        <textarea rows="4" maxLength="1500" value={reviewComments} onChange={e => setReviewComments(e.target.value)} placeholder="Share feedback about product quality and whether it met your requirements." />
+                      </div>
+                      <button className="primary-button" type="submit" disabled={reviewSaving}>{reviewSaving ? 'Submitting...' : 'Submit Verified Review'}</button>
+                    </form>
+                  </div>
+                </div>
+              )}
 
           {/* HELP AND SUPPORT */}
           {activePage === 'Help' && (
@@ -3577,7 +4276,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <div>
                     <span className="po-modal-eyebrow">PURCHASE ORDER DETAILS</span>
                     <h2 id="po-detail-title">{selectedPO.poNumber}</h2>
-                    <p>Purchase request #{selectedPO.requestId}</p>
+                    <p>Purchase request PR-{String(selectedPO.requestNumber).padStart(4, '0')}</p>
                   </div>
                   <button type="button" className="po-modal-close" aria-label="Close" onClick={() => { setSelectedPO(null); setPoHistory([]); setPoStatusComments('') }}>×</button>
                 </div>
@@ -3591,10 +4290,18 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <div><span>Supplier email</span><strong>{selectedPO.supplierEmail || '—'}</strong></div>
                   <div><span>Total amount</span><strong>₹{Number(selectedPO.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
                   <div><span>Expected delivery</span><strong>{selectedPO.expectedDeliveryDate || '—'}</strong></div>
+                  <div><span>Payment status</span><strong>{(selectedPO.paymentStatus || 'NOT_INITIATED').replaceAll('_', ' ')}</strong></div>
+                  {selectedPO.paymentReference && <div><span>Payment reference</span><strong>{selectedPO.paymentReference}</strong></div>}
+                  {selectedPO.paymentInitiatedAt && <div><span>Payment initiated</span><strong>{new Date(selectedPO.paymentInitiatedAt).toLocaleString('en-IN')}</strong></div>}
+                  {selectedPO.paymentConfirmedAt && <div><span>Payment confirmed</span><strong>{new Date(selectedPO.paymentConfirmedAt).toLocaleString('en-IN')}</strong></div>}
                   <div><span>Order created</span><strong>{selectedPO.createdAt ? new Date(selectedPO.createdAt).toLocaleString() : '—'}</strong></div>
                   <div className="po-modal-notes"><span>Procurement notes</span><strong>{selectedPO.notes || 'No additional notes'}</strong></div>
                 </div>
-                {poStatusOrder.indexOf(selectedPO.status) < poStatusOrder.length - 1 && ((currentUser?.role === 'PROCUREMENT_MANAGER' && ['PLACED','ACKNOWLEDGED','SHIPPED','COMPLETED'].includes(poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1])) || (['EMPLOYEE','DEPARTMENT_MANAGER'].includes(currentUser?.role) && poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'DELIVERED')) && (
+                {currentUser?.role === 'PROCUREMENT_MANAGER' && selectedPO.status === 'ACKNOWLEDGED' && selectedPO.paymentStatus === 'NOT_INITIATED' && (
+                  <div className="po-status-update"><p>Supplier has acknowledged this order. Initiate payment to request supplier confirmation.</p><button className="primary-button" disabled={poStatusSavingId === selectedPO.purchaseOrderId} onClick={() => initiateSupplierPayment(selectedPO)}>{poStatusSavingId === selectedPO.purchaseOrderId ? 'Saving...' : 'Initiate Payment'}</button></div>
+                )}
+                {selectedPO.status === 'ACKNOWLEDGED' && selectedPO.paymentStatus === 'INITIATED' && <p className="form-hint">Payment has been initiated. The purchase order will be placed after the supplier confirms receipt.</p>}
+                {poStatusOrder.indexOf(selectedPO.status) < poStatusOrder.length - 1 && ((currentUser?.role === 'PROCUREMENT_MANAGER' && poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'COMPLETED') || (currentUser?.role === 'EMPLOYEE' && poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'DELIVERED')) && (
                   <div className="po-status-update">
                     <div className="form-field"><label>Update comments (optional)</label><input maxLength="1000" placeholder="Add a note for this status update" value={poStatusComments} onChange={e => setPoStatusComments(e.target.value)} /></div>
                     <button className="primary-button" disabled={poStatusSavingId === selectedPO.purchaseOrderId} onClick={() => advancePurchaseOrder(selectedPO)}>{poStatusSavingId === selectedPO.purchaseOrderId ? 'Saving...' : poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'DELIVERED' ? 'Confirm Delivery' : `Update to ${poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1]}`}</button>
@@ -3603,7 +4310,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                 <div className="po-history-section">
                   <h3>Purchase Order History</h3>
                   {poHistoryLoading ? <p>Loading lifecycle history...</p> : poHistory.length === 0 ? <p className="assignment-hint">No lifecycle history is available yet.</p> : poHistory.map(event => (
-                    <div className="po-history-row" key={event.historyId}><span className="po-history-dot"/><div><strong>{event.status}</strong><p>{event.comments || 'No comments recorded'}</p><small>{event.changedByEmail} · {event.changedAt ? new Date(event.changedAt).toLocaleString() : '—'}</small></div></div>
+                    <div className="po-history-row" key={event.historyId}><span className="po-history-dot"/><div><strong>{event.status}</strong><p>{event.comments || 'No comments recorded'}</p><small>{event.changedByName || event.changedByEmail} ({event.changedByRole || 'USER'}) · {event.changedAt ? new Date(event.changedAt).toLocaleString() : '—'}</small></div></div>
                   ))}
                 </div>
                 <div className="po-modal-actions"><button type="button" className="refresh-button" onClick={() => { setSelectedPO(null); setPoHistory([]); setPoStatusComments('') }}>Close</button></div>
@@ -3627,7 +4334,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <strong>{poGeneratedModal.status || 'GENERATED'}</strong>
                 </div>
                 <div className="po-modal-details">
-                  <div><span>Request ID</span><strong>PR-{String(poGeneratedModal.requestId || '').padStart(3, '0')}</strong></div>
+                  <div><span>Request Number</span><strong>PR-{String(poGeneratedModal.requestNumber || '').padStart(4, '0')}</strong></div>
                   <div><span>Item</span><strong>{poGeneratedModal.itemName || '—'}</strong></div>
                   <div><span>Quantity</span><strong>{poGeneratedModal.quantity ?? '—'}</strong></div>
                   <div><span>Department</span><strong>{poGeneratedModal.department || '—'}</strong></div>
@@ -3651,6 +4358,8 @@ const menuItems = roleMenus[currentUser?.role] || []
                 </div>
               </section>
             </div>
+          )}
+            </>
           )}
         </section>
       </main>

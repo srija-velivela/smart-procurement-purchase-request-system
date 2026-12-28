@@ -8,11 +8,13 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Column;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.FutureOrPresent;
 
 @Entity 
 @Table(name="purchase_requests")
@@ -21,6 +23,9 @@ public class PurchaseRequest {
    @GeneratedValue (strategy = GenerationType.IDENTITY)
    private Long requestId;
    
+   @Column(name = "request_number", unique = true)
+   private Long requestNumber;
+
    @Column(name = "requester_email")
    private String requesterEmail;
 
@@ -40,18 +45,30 @@ public class PurchaseRequest {
    private BigDecimal estimatedPrice;
    @NotBlank(message = "Justification cannot be empty")
    private String justification;
+
+   @NotNull(message = "Required delivery date is required")
+   @FutureOrPresent(message = "Required delivery date cannot be in the past")
+   private LocalDate requiredDeliveryDate;
+
+   // Tracks the automatic sourcing outcome without changing approval status.
+   private String sourcingStatus = "AWAITING_APPROVAL";
    private String status = "PENDING";
    private String approvalStage = "DEPARTMENT_MANAGER";
    @Column(nullable = false)
    private LocalDateTime createdAt;
    @Column(nullable = false)
    private LocalDateTime updatedAt;
+   private LocalDateTime lastReminderAt;
+   private String lastReminderStage;
    public Long getRequestId() {
     return requestId;
    }
    public void setRequestId(Long requestId) {
     this.requestId = requestId;
    }
+   public Long getRequestNumber() { return requestNumber; }
+   public void setRequestNumber(Long requestNumber) { this.requestNumber = requestNumber; }
+
    public String getRequesterEmail() {
       return requesterEmail;
    }
@@ -101,6 +118,11 @@ public class PurchaseRequest {
    public void setJustification(String justification) {
     this.justification = justification;
    }
+   public LocalDate getRequiredDeliveryDate() { return requiredDeliveryDate; }
+   public void setRequiredDeliveryDate(LocalDate requiredDeliveryDate) { this.requiredDeliveryDate = requiredDeliveryDate; }
+   public String getSourcingStatus() { return sourcingStatus; }
+   public void setSourcingStatus(String sourcingStatus) { this.sourcingStatus = sourcingStatus; }
+
    public String getStatus() {
     return status;
    }
@@ -122,6 +144,10 @@ public class PurchaseRequest {
    public LocalDateTime getUpdatedAt() {
     return updatedAt;
    }
+   public LocalDateTime getLastReminderAt(){return lastReminderAt;}
+   public void setLastReminderAt(LocalDateTime v){lastReminderAt=v;}
+   public String getLastReminderStage(){return lastReminderStage;}
+   public void setLastReminderStage(String v){lastReminderStage=v;}
    public void setUpdatedAt(LocalDateTime updatedAt) {
     this.updatedAt = updatedAt;
    }

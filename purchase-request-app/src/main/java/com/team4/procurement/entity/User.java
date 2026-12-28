@@ -1,9 +1,9 @@
+
 package com.team4.procurement.entity;
 
 import java.time.LocalDateTime;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -28,13 +28,17 @@ public class User {
     @Column(name = "password_hash", nullable = false)
     private String password;
 
-    @Column(nullable = true)
     private String department;
 
     @NotBlank
     private String role = "EMPLOYEE";
 
     private String status = "ACTIVE";
+
+    @Column(unique = true)
+    private Long supplierId;
+
+    private Boolean supplierPortalApproved = false;
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
@@ -98,6 +102,17 @@ public class User {
         this.status = status;
     }
 
+    public Long getSupplierId() {
+        return supplierId;
+    }
+
+    public void setSupplierId(Long supplierId) {
+        this.supplierId = supplierId;
+    }
+
+    public Boolean getSupplierPortalApproved() { return supplierPortalApproved; }
+    public void setSupplierPortalApproved(Boolean supplierPortalApproved) { this.supplierPortalApproved = supplierPortalApproved; }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
@@ -110,6 +125,7 @@ public class User {
     public void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
+
         if (status == null) {
             status = "ACTIVE";
         }

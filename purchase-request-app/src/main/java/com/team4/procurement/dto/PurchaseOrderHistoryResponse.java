@@ -9,5 +9,7 @@ public record PurchaseOrderHistoryResponse(
     String status,
     String comments,
     String changedByEmail,
+    String changedByName,
+    String changedByRole,
     LocalDateTime changedAt
 ) {}

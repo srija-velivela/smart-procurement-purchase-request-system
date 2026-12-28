@@ -8,6 +8,7 @@ public record PurchaseOrderResponse(
     Long purchaseOrderId,
     String poNumber,
     Long requestId,
+    Long requestNumber,
     String itemName,
     int quantity,
     String requesterName,
@@ -24,6 +25,11 @@ public record PurchaseOrderResponse(
     LocalDateTime orderPlacedAt,
     LocalDateTime acknowledgedAt,
     LocalDateTime shippedAt,
+    LocalDateTime deliveryReportedAt,
     LocalDateTime deliveredAt,
-    LocalDateTime completedAt
+    LocalDateTime completedAt,
+    String paymentStatus,
+    String paymentReference,
+    LocalDateTime paymentInitiatedAt,
+    LocalDateTime paymentConfirmedAt
 ) {}

@@ -20,12 +20,13 @@ public class SupportQueryService {
 
     private final SupportQueryRepository queryRepository;
     private final UserRepository userRepository;
-
+    private final NotificationService notificationService;
     public SupportQueryService(
             SupportQueryRepository queryRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,NotificationService notificationService) {
         this.queryRepository = queryRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
     }
 
     public SupportQueryResponse submitQuery(
@@ -41,7 +42,18 @@ public class SupportQueryService {
         query.setDescription(request.description().trim());
         query.setStatus("OPEN");
 
-        return toResponse(queryRepository.save(query));
+        SupportQuery savedQuery = queryRepository.save(query);
+
+        notificationService.notifyAllAdmins(
+                "New help query",
+                user.getFullName() + " submitted a help query: " +
+                        savedQuery.getSubject(),
+                "SUPPORT",
+                "HELP",
+                savedQuery.getQueryId()
+        );
+
+        return toResponse(savedQuery);
     }
 
     @Transactional(readOnly = true)
@@ -75,7 +87,19 @@ public class SupportQueryService {
         query.setAdminResponse(request.adminResponse().trim());
         query.setStatus(request.status());
 
-        return toResponse(queryRepository.save(query));
+        SupportQuery savedQuery = queryRepository.save(query);
+
+        notificationService.notifyEmail(
+                savedQuery.getUser().getEmail(),
+                "Help query response received",
+                "Admin has responded to your help query: " +
+                        savedQuery.getSubject(),
+                "SUPPORT",
+                "HELP",
+                savedQuery.getQueryId()
+        );
+
+        return toResponse(savedQuery);
     }
 
     private User getLoggedInUser(Authentication authentication) {

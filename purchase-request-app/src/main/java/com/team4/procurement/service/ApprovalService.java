@@ -24,15 +24,20 @@ public class ApprovalService {
     private final ApprovalRepository approvalRepository;
     private final PurchaseRequestRepository requestRepository;
     private final UserRepository userRepository;
-
+    private final NotificationService notificationService;
+    private final AutomaticProcurementService automaticProcurementService;
     public ApprovalService(
             ApprovalRepository approvalRepository,
             PurchaseRequestRepository requestRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            NotificationService notificationService,
+            AutomaticProcurementService automaticProcurementService) {
 
         this.approvalRepository = approvalRepository;
         this.requestRepository = requestRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
+        this.automaticProcurementService = automaticProcurementService;
     }
 
     @Transactional
@@ -146,7 +151,64 @@ public class ApprovalService {
         approval.setDecision(decision);
         approval.setComments(comments);
 
-        return approvalRepository.save(approval);
+        Approval savedApproval = approvalRepository.save(approval);
+
+        String requesterEmail = request.getRequesterEmail();
+        String decisionMessage = "Your purchase request PR-" +
+                String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) + " was " +
+                decision.toLowerCase(Locale.ROOT) +
+                " by " + approver.getFullName() + ".";
+
+        notificationService.notifyEmail(
+                requesterEmail,
+                "Purchase request " + decision.toLowerCase(Locale.ROOT),
+                decisionMessage,
+                "APPROVAL",
+                "TRACK_REQUESTS",
+                request.getRequestId()
+        );
+
+        if ("DEPARTMENT_MANAGER".equals(role) &&
+                "APPROVED".equals(decision)) {
+
+        notificationService.notifyAllProcurementManagers(
+                "Request awaiting procurement approval",
+                "Purchase request PR-" + String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
+                        " has received department approval.",
+                "APPROVAL",
+                "PROCUREMENT_REQUESTS",
+                request.getRequestId()
+        );
+        }
+
+        if ("PROCUREMENT_MANAGER".equals(role)) {
+        notificationService.notifyDepartmentManagers(
+                request.getDepartment(),
+                "Procurement decision recorded",
+                "Purchase request PR-" + String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
+                        " was " + decision.toLowerCase(Locale.ROOT) +
+                        " by Procurement.",
+                "APPROVAL",
+                "DEPARTMENT_REQUESTS",
+                request.getRequestId()
+        );
+        }
+        notificationService.notifyAllAdmins(
+                "Purchase request " + decision.toLowerCase(Locale.ROOT),
+                "Purchase request PR-" + String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
+                        " from " + request.getDepartment() +
+                        " was " + decision.toLowerCase(Locale.ROOT) +
+                        " by " + approver.getFullName() +
+                        " (" + role.replace("_", " ") + ").",
+                "APPROVAL",
+                "PURCHASE_REQUESTS",
+                request.getRequestId()
+        );
+        if ("PROCUREMENT_MANAGER".equals(role) && "APPROVED".equals(decision)) {
+            automaticProcurementService.sourceAndCreateOrder(request.getRequestId(), approver.getEmail());
+        }
+
+        return savedApproval;
     }
 
     public List<Approval> getApprovalHistory(

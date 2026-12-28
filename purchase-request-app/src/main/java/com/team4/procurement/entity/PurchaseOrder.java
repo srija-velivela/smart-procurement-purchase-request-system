@@ -47,8 +47,11 @@ public class PurchaseOrder {
     private LocalDateTime orderPlacedAt;
     private LocalDateTime acknowledgedAt;
     private LocalDateTime shippedAt;
+    private LocalDateTime deliveryReportedAt;
     private LocalDateTime deliveredAt;
     private LocalDateTime completedAt;
+    private LocalDateTime lastReminderAt;
+    private String lastReminderStage;
 
     @PrePersist
     public void onCreate() {
@@ -81,8 +84,14 @@ public class PurchaseOrder {
     public void setAcknowledgedAt(LocalDateTime acknowledgedAt) { this.acknowledgedAt = acknowledgedAt; }
     public LocalDateTime getShippedAt() { return shippedAt; }
     public void setShippedAt(LocalDateTime shippedAt) { this.shippedAt = shippedAt; }
+    public LocalDateTime getDeliveryReportedAt() { return deliveryReportedAt; }
+    public void setDeliveryReportedAt(LocalDateTime deliveryReportedAt) { this.deliveryReportedAt = deliveryReportedAt; }
     public LocalDateTime getDeliveredAt() { return deliveredAt; }
     public void setDeliveredAt(LocalDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
     public LocalDateTime getCompletedAt() { return completedAt; }
+    public LocalDateTime getLastReminderAt(){return lastReminderAt;}
+    public void setLastReminderAt(LocalDateTime v){lastReminderAt=v;}
+    public String getLastReminderStage(){return lastReminderStage;}
+    public void setLastReminderStage(String v){lastReminderStage=v;}
     public void setCompletedAt(LocalDateTime completedAt) { this.completedAt = completedAt; }
 }

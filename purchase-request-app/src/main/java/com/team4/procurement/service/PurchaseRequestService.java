@@ -10,6 +10,7 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.team4.procurement.PurchaseRequestNotFoundException;
@@ -26,15 +27,16 @@ public class PurchaseRequestService {
     private final PurchaseRequestRepository repository;
     private final UserRepository userRepository;
     private final ApprovalRepository approvalRepository;
-
+    private final NotificationService notificationService;
     public PurchaseRequestService(
             PurchaseRequestRepository repository,
             UserRepository userRepository,
-            ApprovalRepository approvalRepository) {
+            ApprovalRepository approvalRepository,NotificationService notificationService) {
 
         this.repository = repository;
         this.userRepository = userRepository;
         this.approvalRepository = approvalRepository;
+        this.notificationService = notificationService;
     }
 
     private User getActiveUser(String email) {
@@ -121,7 +123,8 @@ public class PurchaseRequestService {
     }
 
     // Create a request using the logged-in user's identity.
-    public PurchaseRequest createRequest(
+    @Transactional
+    public synchronized PurchaseRequest createRequest(
             PurchaseRequest request,
             String requesterEmail) {
 
@@ -147,13 +150,39 @@ public class PurchaseRequestService {
         }
 
         request.setRequestId(null);
+        // requestId is the internal database key; requestNumber is the user-facing PR sequence.
+        // Generate the next business number independently so TiDB internal IDs are never displayed.
+        Long lastRequestNumber = repository.findMaximumRequestNumber();
+        request.setRequestNumber((lastRequestNumber == null ? 0L : lastRequestNumber) + 1L);
         request.setRequesterEmail(user.getEmail());
         request.setRequesterName(user.getFullName());
         request.setDepartment(user.getDepartment());
         request.setStatus("PENDING");
         request.setApprovalStage("DEPARTMENT_MANAGER");
+        request.setSourcingStatus("AWAITING_APPROVAL");
 
-        return repository.save(request);
+        PurchaseRequest savedRequest = repository.save(request);
+
+        notificationService.notifyDepartmentManagers(
+                savedRequest.getDepartment(),
+                "New purchase request",
+                savedRequest.getRequesterName() + " submitted purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", savedRequest.getRequestNumber()) + ".",
+                "REQUEST",
+                "PURCHASE_REQUESTS",
+                savedRequest.getRequestId()
+        );
+        notificationService.notifyAllAdmins(
+                "New purchase request",
+                savedRequest.getRequesterName() +
+                        " from " + savedRequest.getDepartment() +
+                        " submitted purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", savedRequest.getRequestNumber()) + ".",
+                "REQUEST",
+                "PURCHASE_REQUESTS",
+                savedRequest.getRequestId()
+        );
+        return savedRequest;  
     }
 
     // Return requests according to the logged-in user's role.
@@ -185,6 +214,9 @@ public class PurchaseRequestService {
 
             case "PROCUREMENT_MANAGER":
                 return getProcurementManagerRequests();
+
+            case "SUPPLIER":
+                return List.of();
 
             default:
                 throw new AccessDeniedException(
@@ -303,6 +335,9 @@ public class PurchaseRequestService {
         );
         existingRequest.setJustification(
                 updatedRequest.getJustification()
+        );
+        existingRequest.setRequiredDeliveryDate(
+                updatedRequest.getRequiredDeliveryDate()
         );
 
         return repository.save(existingRequest);
