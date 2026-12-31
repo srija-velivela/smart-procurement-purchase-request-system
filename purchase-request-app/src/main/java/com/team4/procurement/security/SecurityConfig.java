@@ -23,70 +23,107 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http)
             throws Exception {
 
-        http
-            .csrf(csrf -> csrf.disable())
-
+        http.csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
 
-                // Public signup
-                .requestMatchers(HttpMethod.POST, "/api/auth/signup")
-                    .permitAll()
+                .requestMatchers(HttpMethod.POST,
+                        "/api/auth/signup",
+                        "/api/auth/supplier-signup").permitAll()
 
-                // Logged-in user profile
-                .requestMatchers(HttpMethod.GET, "/api/users/me")
-                    .authenticated()
+                .requestMatchers(HttpMethod.GET,
+                        "/api/users/me").authenticated()
 
-                // User management: Admin only
-                .requestMatchers("/api/users/**")
-                    .hasRole("ADMIN")
+                .requestMatchers("/api/supplier-portal/**").hasRole("SUPPLIER")
 
-                // Create purchase requests
-                .requestMatchers(HttpMethod.POST, "/api/requests/**")
-                    .hasAnyRole("EMPLOYEE", "DEPARTMENT_MANAGER")
+                .requestMatchers("/api/users/**").hasRole("ADMIN")
 
-                // View purchase requests
-                .requestMatchers(HttpMethod.GET, "/api/requests/**")
-                    .authenticated()
+                .requestMatchers(HttpMethod.GET,
+                        "/api/suppliers/applications").hasRole("ADMIN")
 
-                // Update purchase requests
-                .requestMatchers(HttpMethod.PUT, "/api/requests/**")
-                    .hasAnyRole("EMPLOYEE", "DEPARTMENT_MANAGER", "ADMIN")
+                .requestMatchers(HttpMethod.PATCH,
+                        "/api/suppliers/*/verification").hasRole("ADMIN")
 
-                // Request status updates
-                .requestMatchers(HttpMethod.PATCH, "/api/requests/**")
-                    .hasAnyRole(
-                        "DEPARTMENT_MANAGER",
-                        "PROCUREMENT_MANAGER",
-                        "ADMIN"
-                    )
+                .requestMatchers(HttpMethod.POST,
+                        "/api/requests/*/supplier-assignments/**")
+                        .hasRole("PROCUREMENT_MANAGER")
 
-                // View suppliers
-                .requestMatchers(HttpMethod.GET, "/api/suppliers/**")
-                    .hasAnyRole("PROCUREMENT_MANAGER", "ADMIN")
+                .requestMatchers(HttpMethod.GET,
+                        "/api/requests/*/supplier-assignments/**")
+                        .authenticated()
 
-                // Manage suppliers
-                .requestMatchers("/api/suppliers/**")
-                    .hasAnyRole("PROCUREMENT_MANAGER", "ADMIN")
+                .requestMatchers(HttpMethod.POST,
+                        "/api/purchase-orders/*/payment/initiate")
+                        .hasRole("PROCUREMENT_MANAGER")
 
-                // View approval history
-                .requestMatchers(HttpMethod.GET, "/api/approvals/**")
-                    .authenticated()
+                .requestMatchers(HttpMethod.POST,
+                        "/api/purchase-orders/*/payment/confirm")
+                        .hasRole("SUPPLIER")
 
-                // Submit approval decisions
-                .requestMatchers(HttpMethod.POST, "/api/approvals/**")
-                    .hasAnyRole(
-                        "DEPARTMENT_MANAGER",
-                        "PROCUREMENT_MANAGER"
-                    )
+                .requestMatchers(HttpMethod.POST,
+                        "/api/purchase-orders/**")
+                        .hasRole("PROCUREMENT_MANAGER")
+
+                .requestMatchers(HttpMethod.PATCH,
+                        "/api/purchase-orders/**").authenticated()
+
+                .requestMatchers(HttpMethod.GET,
+                        "/api/purchase-orders/**").authenticated()
+
+                .requestMatchers(HttpMethod.POST,
+                        "/api/requests/**")
+                        .hasAnyRole("EMPLOYEE", "DEPARTMENT_MANAGER")
+
+                .requestMatchers(HttpMethod.GET,
+                        "/api/requests/**").authenticated()
+
+                .requestMatchers(HttpMethod.PUT,
+                        "/api/requests/**")
+                        .hasAnyRole("EMPLOYEE", "DEPARTMENT_MANAGER")
+
+                .requestMatchers(HttpMethod.PATCH,
+                        "/api/requests/**")
+                        .hasAnyRole("DEPARTMENT_MANAGER", "PROCUREMENT_MANAGER")
+
+                .requestMatchers(HttpMethod.GET,
+                        "/api/suppliers/**")
+                        .hasAnyRole("PROCUREMENT_MANAGER", "ADMIN")
+
+                .requestMatchers("/api/suppliers/**").hasRole("ADMIN")
+
+                .requestMatchers(HttpMethod.GET,
+                        "/api/approvals/**").authenticated()
+
+                .requestMatchers(HttpMethod.POST,
+                        "/api/approvals/**")
+                        .hasAnyRole("DEPARTMENT_MANAGER", "PROCUREMENT_MANAGER")
+
+                .requestMatchers(HttpMethod.GET,
+                        "/api/support-queries/**").authenticated()
+
+                .requestMatchers(HttpMethod.POST,
+                        "/api/support-queries/**").authenticated()
+
+                .requestMatchers(HttpMethod.PUT,
+                        "/api/support-queries/**").hasRole("ADMIN")
+
+                .requestMatchers("/api/analytics/**")
+                        .hasAnyRole("ADMIN", "PROCUREMENT_MANAGER", "DEPARTMENT_MANAGER")
+
+                .requestMatchers(HttpMethod.GET, "/api/supplier-reviews/performance", "/api/supplier-reviews")
+                        .hasAnyRole("ADMIN", "PROCUREMENT_MANAGER")
+                .requestMatchers("/api/supplier-reviews/**").authenticated()
+
+                .requestMatchers(HttpMethod.GET, "/api/budget").hasAnyRole("ADMIN", "PROCUREMENT_MANAGER")
+                .requestMatchers(HttpMethod.PUT, "/api/budget").hasRole("ADMIN")
+
+                .requestMatchers("/api/notifications/**").authenticated()
 
                 .anyRequest().authenticated()
             )
-
-            .httpBasic(httpBasic -> httpBasic
-                .authenticationEntryPoint((request, response, authException) ->
+            .httpBasic(httpBasic -> httpBasic.authenticationEntryPoint(
+                (request, response, ex) ->
                     response.sendError(HttpServletResponse.SC_UNAUTHORIZED)
-                )
-            );
+            ));
 
         return http.build();
     }

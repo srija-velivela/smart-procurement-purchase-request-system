@@ -1,19 +1,10 @@
 
 package com.team4.procurement.entity;
 
-import jakarta.persistence.Entity;
-import jakarta.persistence.Table;
-import jakarta.persistence.Id;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Column;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-
-import jakarta.validation.constraints.NotBlank;
+import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
-
 import java.time.LocalDateTime;
 
 @Entity
@@ -37,7 +28,7 @@ public class Supplier {
     @NotBlank(message = "Phone cannot be empty")
     @Pattern(
         regexp = "^(?:(?:\\+91|91)[ -]?)?[6-9][0-9]{9}$",
-        message = "Enter a valid Indian mobile number"
+        message = "Invalid mobile number"
     )
     private String phone;
 
@@ -47,7 +38,16 @@ public class Supplier {
     @NotBlank(message = "Category cannot be empty")
     private String category;
 
-    private String status = "ACTIVE";
+    private String status = "PENDING";
+
+    @Column(length = 1000)
+    private String verificationNote;
+
+    @Transient
+    private boolean portalAccountExists;
+
+    @Transient
+    private boolean portalAccountActive;
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
@@ -119,6 +119,30 @@ public class Supplier {
         this.status = status;
     }
 
+    public String getVerificationNote() {
+        return verificationNote;
+    }
+
+    public void setVerificationNote(String verificationNote) {
+        this.verificationNote = verificationNote;
+    }
+
+    public boolean isPortalAccountExists() {
+        return portalAccountExists;
+    }
+
+    public void setPortalAccountExists(boolean portalAccountExists) {
+        this.portalAccountExists = portalAccountExists;
+    }
+
+    public boolean isPortalAccountActive() {
+        return portalAccountActive;
+    }
+
+    public void setPortalAccountActive(boolean portalAccountActive) {
+        this.portalAccountActive = portalAccountActive;
+    }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
@@ -139,7 +163,10 @@ public class Supplier {
     public void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
-        status = "ACTIVE";
+
+        if (status == null) {
+            status = "PENDING";
+        }
     }
 
     @PreUpdate

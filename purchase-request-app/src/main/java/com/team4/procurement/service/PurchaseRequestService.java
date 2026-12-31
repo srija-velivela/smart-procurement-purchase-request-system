@@ -1,16 +1,23 @@
 
 package com.team4.procurement.service;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.team4.procurement.PurchaseRequestNotFoundException;
+import com.team4.procurement.entity.Approval;
 import com.team4.procurement.entity.PurchaseRequest;
 import com.team4.procurement.entity.User;
+import com.team4.procurement.repository.ApprovalRepository;
 import com.team4.procurement.repository.PurchaseRequestRepository;
 import com.team4.procurement.repository.UserRepository;
 
@@ -19,13 +26,17 @@ public class PurchaseRequestService {
 
     private final PurchaseRequestRepository repository;
     private final UserRepository userRepository;
-
+    private final ApprovalRepository approvalRepository;
+    private final NotificationService notificationService;
     public PurchaseRequestService(
             PurchaseRequestRepository repository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            ApprovalRepository approvalRepository,NotificationService notificationService) {
 
         this.repository = repository;
         this.userRepository = userRepository;
+        this.approvalRepository = approvalRepository;
+        this.notificationService = notificationService;
     }
 
     private User getActiveUser(String email) {
@@ -45,8 +56,75 @@ public class PurchaseRequestService {
         return user;
     }
 
+    // Check whether the Procurement Manager has already
+    // made a decision on this request.
+    private boolean hasProcurementManagerDecision(Long requestId) {
+
+        List<Approval> history =
+                approvalRepository.findByRequestIdOrderByActionAtAsc(
+                        requestId
+                );
+
+        return history.stream().anyMatch(approval ->
+                "PROCUREMENT_MANAGER".equals(
+                        approval.getApproverRole()
+                )
+        );
+    }
+
+    // Return all requests that reached the Procurement Manager,
+    // including pending, approved and rejected requests.
+    private List<PurchaseRequest> getProcurementManagerRequests() {
+
+        Map<Long, PurchaseRequest> requests = new LinkedHashMap<>();
+
+        // Requests currently waiting for Procurement Manager approval.
+        List<PurchaseRequest> pendingRequests =
+                repository.findByApprovalStage("PROCUREMENT_MANAGER");
+
+        for (PurchaseRequest request : pendingRequests) {
+            requests.put(request.getRequestId(), request);
+        }
+
+        // Find all decisions made by Procurement Managers.
+        List<Approval> procurementDecisions =
+                approvalRepository.findByApproverRole(
+                        "PROCUREMENT_MANAGER"
+                );
+
+        for (Approval approval : procurementDecisions) {
+
+            Long requestId = approval.getRequestId();
+
+            if (requestId == null || requests.containsKey(requestId)) {
+                continue;
+            }
+
+            repository.findById(requestId).ifPresent(request -> {
+
+                if ("COMPLETED".equals(request.getApprovalStage())) {
+                    requests.put(requestId, request);
+                }
+            });
+        }
+
+        List<PurchaseRequest> result =
+                new ArrayList<>(requests.values());
+
+        // Show the newest requests first.
+        result.sort(
+                Comparator.comparing(
+                        PurchaseRequest::getCreatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())
+                )
+        );
+
+        return result;
+    }
+
     // Create a request using the logged-in user's identity.
-    public PurchaseRequest createRequest(
+    @Transactional
+    public synchronized PurchaseRequest createRequest(
             PurchaseRequest request,
             String requesterEmail) {
 
@@ -72,13 +150,39 @@ public class PurchaseRequestService {
         }
 
         request.setRequestId(null);
+        // requestId is the internal database key; requestNumber is the user-facing PR sequence.
+        // Generate the next business number independently so TiDB internal IDs are never displayed.
+        Long lastRequestNumber = repository.findMaximumRequestNumber();
+        request.setRequestNumber((lastRequestNumber == null ? 0L : lastRequestNumber) + 1L);
         request.setRequesterEmail(user.getEmail());
         request.setRequesterName(user.getFullName());
         request.setDepartment(user.getDepartment());
         request.setStatus("PENDING");
         request.setApprovalStage("DEPARTMENT_MANAGER");
+        request.setSourcingStatus("AWAITING_APPROVAL");
 
-        return repository.save(request);
+        PurchaseRequest savedRequest = repository.save(request);
+
+        notificationService.notifyDepartmentManagers(
+                savedRequest.getDepartment(),
+                "New purchase request",
+                savedRequest.getRequesterName() + " submitted purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", savedRequest.getRequestNumber()) + ".",
+                "REQUEST",
+                "PURCHASE_REQUESTS",
+                savedRequest.getRequestId()
+        );
+        notificationService.notifyAllAdmins(
+                "New purchase request",
+                savedRequest.getRequesterName() +
+                        " from " + savedRequest.getDepartment() +
+                        " submitted purchase request PR-" +
+                        String.format(java.util.Locale.ROOT, "%04d", savedRequest.getRequestNumber()) + ".",
+                "REQUEST",
+                "PURCHASE_REQUESTS",
+                savedRequest.getRequestId()
+        );
+        return savedRequest;  
     }
 
     // Return requests according to the logged-in user's role.
@@ -109,9 +213,10 @@ public class PurchaseRequestService {
                 );
 
             case "PROCUREMENT_MANAGER":
-                return repository.findByApprovalStage(
-                        "PROCUREMENT_MANAGER"
-                );
+                return getProcurementManagerRequests();
+
+            case "SUPPLIER":
+                return List.of();
 
             default:
                 throw new AccessDeniedException(
@@ -154,9 +259,17 @@ public class PurchaseRequestService {
                 break;
 
             case "PROCUREMENT_MANAGER":
-                allowed = "PROCUREMENT_MANAGER".equals(
-                        request.getApprovalStage()
-                );
+
+                // Can view requests awaiting procurement approval
+                // or requests on which they have already acted.
+                allowed =
+                        "PROCUREMENT_MANAGER".equals(
+                                request.getApprovalStage()
+                        ) ||
+                        ("COMPLETED".equals(
+                                request.getApprovalStage()
+                        ) && hasProcurementManagerDecision(requestId));
+
                 break;
 
             default:
@@ -222,6 +335,9 @@ public class PurchaseRequestService {
         );
         existingRequest.setJustification(
                 updatedRequest.getJustification()
+        );
+        existingRequest.setRequiredDeliveryDate(
+                updatedRequest.getRequiredDeliveryDate()
         );
 
         return repository.save(existingRequest);
