@@ -98,6 +98,8 @@ function App() {
   const [error, setError] = useState('')
   // Notification bell
   const [notifications, setNotifications] = useState([])
+  const [actionRequired, setActionRequired] = useState([])
+  const [notificationView, setNotificationView] = useState('RECENT')
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [showNotificationPanel, setShowNotificationPanel] = useState(false)
   const [notificationLoading, setNotificationLoading] = useState(false)
@@ -162,6 +164,7 @@ function App() {
   const [poStatusComments, setPoStatusComments] = useState('')
   const [poStatusSavingId, setPoStatusSavingId] = useState(null)
   const [poGeneratedModal, setPoGeneratedModal] = useState(null)
+  const [billPO, setBillPO] = useState(null)
 
   // User management states (Admin only)
   const emptyUserForm = {
@@ -483,16 +486,19 @@ const menuItems = roleMenus[currentUser?.role] || []
     if (showLoading) setNotificationLoading(true)
 
     try {
-      const [listResponse, countResponse] = await Promise.all([
+      const [listResponse, countResponse, actionsResponse] = await Promise.all([
         fetch('/api/notifications', {
           headers: { Authorization: authHeader }
         }),
         fetch('/api/notifications/unread-count', {
           headers: { Authorization: authHeader }
+        }),
+        fetch('/api/notifications/action-required', {
+          headers: { Authorization: authHeader }
         })
       ])
 
-      if (listResponse.status === 401 || countResponse.status === 401) {
+      if (listResponse.status === 401 || countResponse.status === 401 || actionsResponse.status === 401) {
         handleLogout()
         return
       }
@@ -504,15 +510,20 @@ const menuItems = roleMenus[currentUser?.role] || []
       if (!countResponse.ok) {
         throw new Error(await getErrorMessage(countResponse))
       }
+      if (!actionsResponse.ok) {
+        throw new Error(await getErrorMessage(actionsResponse))
+      }
 
       const list = await listResponse.json()
       const countData = await countResponse.json()
+      const actionList = await actionsResponse.json()
 
       const count = typeof countData === 'number'
         ? countData
         : Number(countData?.unreadCount ?? countData?.count ?? 0)
 
       setNotifications(Array.isArray(list) ? list : [])
+      setActionRequired(Array.isArray(actionList) ? actionList : [])
       setUnreadNotificationCount(Number.isFinite(count) ? count : 0)
       setNotificationError('')
     } catch (err) {
@@ -528,6 +539,7 @@ const menuItems = roleMenus[currentUser?.role] || []
   useEffect(() => {
     if (!authHeader) {
       setNotifications([])
+      setActionRequired([])
       setUnreadNotificationCount(0)
       setShowNotificationPanel(false)
       return undefined
@@ -654,6 +666,20 @@ const menuItems = roleMenus[currentUser?.role] || []
     if (page === 'Suppliers') loadSuppliers()
     if (page === 'User Management') loadUsers()
     if (page === 'Help') loadSupportQueries()
+  }
+
+  async function openRequiredAction(action) {
+    const page = action.targetPage || 'Dashboard'
+    setActivePage(page)
+    setShowNotificationPanel(false)
+
+    if (page === 'Purchase Requests' || page === 'Approvals' || page === 'Track Requests') {
+      await loadRequests()
+    }
+    if (page === 'Purchase Orders' || page === 'Track Requests') {
+      await loadPurchaseOrders()
+    }
+    if (page === 'Suppliers') await loadSuppliers()
   }
 
   function formatNotificationTime(value) {
@@ -1292,8 +1318,10 @@ const menuItems = roleMenus[currentUser?.role] || []
       setPoMessage(`Payment for ${po.poNumber} has been initiated. Waiting for supplier confirmation.`)
       setSelectedPO(previous => previous?.purchaseOrderId === po.purchaseOrderId ? { ...previous, paymentStatus: 'INITIATED' } : previous)
       await loadPurchaseOrders()
+      return true
     } catch (err) {
       setPoError(err.message || 'Unable to initiate supplier payment.')
+      return false
     } finally {
       setPoStatusSavingId(null)
     }
@@ -2066,7 +2094,7 @@ const menuItems = roleMenus[currentUser?.role] || []
               <button
                 type="button"
                 className={`notification-bell ${showNotificationPanel ? 'is-open' : ''}`}
-                aria-label={`Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ''}`}
+                aria-label={`Notifications${actionRequired.length ? `, ${actionRequired.length} pending actions` : ''}${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ''}`}
                 aria-expanded={showNotificationPanel}
                 onClick={() => {
                   const nextOpen = !showNotificationPanel
@@ -2079,11 +2107,11 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
                 </svg>
 
-                {unreadNotificationCount > 0 && (
+                {(actionRequired.length > 0 || unreadNotificationCount > 0) && (
                   <span className="notification-count">
-                    {unreadNotificationCount > 99
+                    {(actionRequired.length || unreadNotificationCount) > 99
                       ? '99+'
-                      : unreadNotificationCount}
+                      : (actionRequired.length || unreadNotificationCount)}
                   </span>
                 )}
               </button>
@@ -2117,6 +2145,15 @@ const menuItems = roleMenus[currentUser?.role] || []
                       </button>
                     </div>
 
+                    <div className="notification-view-tabs" role="tablist" aria-label="Notification views">
+                      <button type="button" role="tab" aria-selected={notificationView === 'RECENT'} className={notificationView === 'RECENT' ? 'active' : ''} onClick={() => setNotificationView('RECENT')}>
+                        Recent
+                      </button>
+                      <button type="button" role="tab" aria-selected={notificationView === 'ACTIONS'} className={notificationView === 'ACTIONS' ? 'active' : ''} onClick={() => setNotificationView('ACTIONS')}>
+                        Action required <span>{actionRequired.length}</span>
+                      </button>
+                    </div>
+
                     {notificationError && (
                       <p className="notification-error">
                         {notificationError}
@@ -2124,36 +2161,44 @@ const menuItems = roleMenus[currentUser?.role] || []
                     )}
 
                     {notificationLoading ? (
-                      <div className="notification-empty">
-                        Loading notifications…
-                      </div>
+                      <div className="notification-empty">Loading notifications…</div>
+                    ) : notificationView === 'ACTIONS' ? (
+                      actionRequired.length === 0 ? (
+                        <div className="notification-empty">
+                          <span className="notification-empty-icon">✓</span>
+                          <strong>No pending actions</strong>
+                          <span>You're all caught up. Unresolved tasks will stay here until their workflow is completed.</span>
+                        </div>
+                      ) : (
+                        <div className="notification-list">
+                          {actionRequired.map(action => (
+                            <button type="button" key={action.actionKey} className="notification-item notification-action-item" onClick={() => openRequiredAction(action)}>
+                              <span className="notification-action-marker" />
+                              <span className="notification-item-content">
+                                <strong>{action.title}</strong>
+                                <span>{action.message}</span>
+                                <small>{action.status} · {action.ageDays === 0 ? 'Today' : `${action.ageDays} day${action.ageDays === 1 ? '' : 's'} open`}</small>
+                              </span>
+                              <span className="notification-action-arrow">›</span>
+                            </button>
+                          ))}
+                        </div>
+                      )
                     ) : notifications.length === 0 ? (
                       <div className="notification-empty">
                         <span className="notification-empty-icon">♧</span>
-                        <strong>No notifications yet</strong>
-                        <span>
-                          Updates about your procurement activity will appear here.
-                        </span>
+                        <strong>No recent notifications</strong>
+                        <span>New procurement updates will appear here.</span>
                       </div>
                     ) : (
                       <div className="notification-list">
                         {notifications.map(notification => (
-                          <button
-                            type="button"
-                            key={notification.notificationId}
-                            className={`notification-item ${
-                              notification.unread ? 'unread' : ''
-                            }`}
-                            onClick={() => openNotification(notification)}
-                          >
+                          <button type="button" key={notification.notificationId} className={`notification-item ${notification.unread ? 'unread' : ''}`} onClick={() => openNotification(notification)}>
                             <span className="notification-item-dot" />
-
                             <span className="notification-item-content">
                               <strong>{notification.title}</strong>
                               <span>{notification.message}</span>
-                              <small>
-                                {formatNotificationTime(notification.createdAt)}
-                              </small>
+                              <small>{formatNotificationTime(notification.createdAt)}</small>
                             </span>
                           </button>
                         ))}
@@ -4006,7 +4051,7 @@ const menuItems = roleMenus[currentUser?.role] || []
               {poMessage && <div className="success-message">{poMessage}</div>}
               {poError && <div className="login-error">{poError}</div>}
 
-              {poDraftRequest && poDraftAssignment && (
+              {poDraftRequest &&poDraftAssignment &&!purchaseOrders.some(po => Number(po.requestId) === Number(poDraftRequest.requestId)) && (
                 <div className="content-card po-create-card">
                   <div className="card-heading"><div><h3>Create Purchase Order</h3><p>Formalise the approved request using its already assigned supplier.</p></div><button className="view-button" onClick={() => { setPoDraftRequest(null); setPoDraftAssignment(null) }}>Close</button></div>
                   <div className="po-document-grid">
@@ -4064,7 +4109,7 @@ const menuItems = roleMenus[currentUser?.role] || []
                                   !myReviewedPOs.includes(po.purchaseOrderId) && (
                                     <button onClick={() => { setReviewingPO(po); setReviewError(''); setReviewRating(5); setReviewComments('') }}>Review Product</button>
                                   )}
-                                {currentUser?.role === 'PROCUREMENT_MANAGER' && po.status === 'ACKNOWLEDGED' && po.paymentStatus === 'NOT_INITIATED' && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => initiateSupplierPayment(po)}>{poStatusSavingId === po.purchaseOrderId ? 'Saving...' : 'Initiate Payment'}</button>}
+                                {currentUser?.role === 'PROCUREMENT_MANAGER' && po.status === 'ACKNOWLEDGED' && po.paymentStatus === 'NOT_INITIATED' && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => setBillPO(po)}>{'Initiate Payment'}</button>}
                                 {canUpdateNext && <button disabled={poStatusSavingId === po.purchaseOrderId} onClick={() => advancePurchaseOrder(po)}>{poStatusSavingId === po.purchaseOrderId ? 'Saving...' : nextStatus === 'DELIVERED' ? 'Confirm Delivery' : nextStatus === 'COMPLETED' ? 'Complete Order' : `Update to ${nextStatus.replaceAll('_', ' ')}`}</button>}
                               </div></td>
                             </tr>
@@ -4329,17 +4374,9 @@ const menuItems = roleMenus[currentUser?.role] || []
                   <div><span>Supplier email</span><strong>{selectedPO.supplierEmail || '—'}</strong></div>
                   <div><span>Total amount</span><strong>₹{Number(selectedPO.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
                   <div><span>Expected delivery</span><strong>{selectedPO.expectedDeliveryDate || '—'}</strong></div>
-                  <div><span>Payment status</span><strong>{(selectedPO.paymentStatus || 'NOT_INITIATED').replaceAll('_', ' ')}</strong></div>
-                  {selectedPO.paymentReference && <div><span>Payment reference</span><strong>{selectedPO.paymentReference}</strong></div>}
-                  {selectedPO.paymentInitiatedAt && <div><span>Payment initiated</span><strong>{new Date(selectedPO.paymentInitiatedAt).toLocaleString('en-IN')}</strong></div>}
-                  {selectedPO.paymentConfirmedAt && <div><span>Payment confirmed</span><strong>{new Date(selectedPO.paymentConfirmedAt).toLocaleString('en-IN')}</strong></div>}
                   <div><span>Order created</span><strong>{selectedPO.createdAt ? new Date(selectedPO.createdAt).toLocaleString() : '—'}</strong></div>
                   <div className="po-modal-notes"><span>Procurement notes</span><strong>{selectedPO.notes || 'No additional notes'}</strong></div>
                 </div>
-                {currentUser?.role === 'PROCUREMENT_MANAGER' && selectedPO.status === 'ACKNOWLEDGED' && selectedPO.paymentStatus === 'NOT_INITIATED' && (
-                  <div className="po-status-update"><p>Supplier has acknowledged this order. Initiate payment to request supplier confirmation.</p><button className="primary-button" disabled={poStatusSavingId === selectedPO.purchaseOrderId} onClick={() => initiateSupplierPayment(selectedPO)}>{poStatusSavingId === selectedPO.purchaseOrderId ? 'Saving...' : 'Initiate Payment'}</button></div>
-                )}
-                {selectedPO.status === 'ACKNOWLEDGED' && selectedPO.paymentStatus === 'INITIATED' && <p className="form-hint">Payment has been initiated. The purchase order will be placed after the supplier confirms receipt.</p>}
                 {poStatusOrder.indexOf(selectedPO.status) < poStatusOrder.length - 1 && ((currentUser?.role === 'PROCUREMENT_MANAGER' && poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'COMPLETED') || (currentUser?.role === 'EMPLOYEE' && poStatusOrder[poStatusOrder.indexOf(selectedPO.status) + 1] === 'DELIVERED')) && (
                   <div className="po-status-update">
                     <div className="form-field"><label>Update comments (optional)</label><input maxLength="1000" placeholder="Add a note for this status update" value={poStatusComments} onChange={e => setPoStatusComments(e.target.value)} /></div>
@@ -4353,6 +4390,24 @@ const menuItems = roleMenus[currentUser?.role] || []
                   ))}
                 </div>
                 <div className="po-modal-actions"><button type="button" className="refresh-button" onClick={() => { setSelectedPO(null); setPoHistory([]); setPoStatusComments('') }}>Close</button></div>
+              </section>
+            </div>
+          )}
+
+          {billPO && (
+            <div className="po-modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setBillPO(null) }}>
+              <section className="po-generated-modal po-detail-modal" role="dialog" aria-modal="true" aria-labelledby="bill-title">
+                <div className="po-modal-header"><div><span className="po-modal-eyebrow">SUPPLIER BILL</span><h2 id="bill-title">Bill for {billPO.poNumber}</h2><p>Review the supplier's final order amount before initiating payment.</p></div><button type="button" className="po-modal-close" aria-label="Close" onClick={() => setBillPO(null)}>×</button></div>
+                <div className="po-modal-details">
+                  <div><span>Supplier</span><strong>{billPO.supplierName || '—'}</strong></div>
+                  <div><span>Purchase Order</span><strong>{billPO.poNumber}</strong></div>
+                  <div><span>Product</span><strong>{billPO.itemName || '—'}</strong></div>
+                  <div><span>Quantity</span><strong>{billPO.quantity ?? '—'}</strong></div>
+                  <div><span>Unit price</span><strong>₹{Number(billPO.quantity ? Number(billPO.totalAmount || 0) / Number(billPO.quantity) : 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+                  <div><span>Expected delivery</span><strong>{billPO.expectedDeliveryDate || '—'}</strong></div>
+                  <div><span>Final amount payable</span><strong>₹{Number(billPO.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+                </div>
+                <div className="po-modal-actions"><button type="button" className="refresh-button" onClick={() => setBillPO(null)}>Cancel</button><button type="button" className="primary-button" disabled={poStatusSavingId === billPO.purchaseOrderId} onClick={async () => { const initiated = await initiateSupplierPayment(billPO); if (initiated) setBillPO(null) }}>{poStatusSavingId === billPO.purchaseOrderId ? 'Initiating...' : 'Confirm & Initiate Payment'}</button></div>
               </section>
             </div>
           )}

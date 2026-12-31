@@ -1,6 +1,7 @@
 
 package com.team4.procurement.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
@@ -26,6 +27,7 @@ public class ApprovalService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final AutomaticProcurementService automaticProcurementService;
+
     public ApprovalService(
             ApprovalRepository approvalRepository,
             PurchaseRequestRepository requestRepository,
@@ -95,6 +97,8 @@ public class ApprovalService {
         }
 
         String stage = request.getApprovalStage();
+        String newStatus = request.getStatus();
+        String newApprovalStage;
 
         if ("DEPARTMENT_MANAGER".equals(stage)) {
 
@@ -105,6 +109,7 @@ public class ApprovalService {
             }
 
             if (approver.getDepartment() == null
+                    || request.getDepartment() == null
                     || !approver.getDepartment()
                             .equalsIgnoreCase(request.getDepartment())) {
                 throw new ResponseStatusException(
@@ -113,10 +118,10 @@ public class ApprovalService {
             }
 
             if ("APPROVED".equals(decision)) {
-                request.setApprovalStage("PROCUREMENT_MANAGER");
+                newApprovalStage = "PROCUREMENT_MANAGER";
             } else {
-                request.setStatus("REJECTED");
-                request.setApprovalStage("COMPLETED");
+                newStatus = "REJECTED";
+                newApprovalStage = "COMPLETED";
             }
 
         } else if ("PROCUREMENT_MANAGER".equals(stage)) {
@@ -127,13 +132,11 @@ public class ApprovalService {
                         "Only the Procurement Manager can perform the final approval");
             }
 
-            if ("APPROVED".equals(decision)) {
-                request.setStatus("APPROVED");
-            } else {
-                request.setStatus("REJECTED");
-            }
+            newStatus = "APPROVED".equals(decision)
+                    ? "APPROVED"
+                    : "REJECTED";
 
-            request.setApprovalStage("COMPLETED");
+            newApprovalStage = "COMPLETED";
 
         } else {
             throw new ResponseStatusException(
@@ -141,7 +144,23 @@ public class ApprovalService {
                     "Invalid approval stage");
         }
 
-        requestRepository.save(request);
+        int updated = requestRepository.updateApprovalStatus(
+                requestId,
+                newStatus,
+                newApprovalStage,
+                LocalDateTime.now()
+        );
+
+        if (updated != 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "The request could not be updated. Please refresh and try again.");
+        }
+
+        // The bulk update clears the persistence context.
+        // Update this detached object for the notification logic below.
+        request.setStatus(newStatus);
+        request.setApprovalStage(newApprovalStage);
 
         Approval approval = new Approval();
         approval.setRequestId(request.getRequestId());
@@ -154,9 +173,10 @@ public class ApprovalService {
         Approval savedApproval = approvalRepository.save(approval);
 
         String requesterEmail = request.getRequesterEmail();
+
         String decisionMessage = "Your purchase request PR-" +
-                String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) + " was " +
-                decision.toLowerCase(Locale.ROOT) +
+                String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
+                " was " + decision.toLowerCase(Locale.ROOT) +
                 " by " + approver.getFullName() + ".";
 
         notificationService.notifyEmail(
@@ -168,34 +188,39 @@ public class ApprovalService {
                 request.getRequestId()
         );
 
-        if ("DEPARTMENT_MANAGER".equals(role) &&
-                "APPROVED".equals(decision)) {
+        if ("DEPARTMENT_MANAGER".equals(role)
+                && "APPROVED".equals(decision)) {
 
-        notificationService.notifyAllProcurementManagers(
-                "Request awaiting procurement approval",
-                "Purchase request PR-" + String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
-                        " has received department approval.",
-                "APPROVAL",
-                "PROCUREMENT_REQUESTS",
-                request.getRequestId()
-        );
+            notificationService.notifyAllProcurementManagers(
+                    "Request awaiting procurement approval",
+                    "Purchase request PR-" +
+                            String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
+                            " has received department approval.",
+                    "APPROVAL",
+                    "PROCUREMENT_REQUESTS",
+                    request.getRequestId()
+            );
         }
 
         if ("PROCUREMENT_MANAGER".equals(role)) {
-        notificationService.notifyDepartmentManagers(
-                request.getDepartment(),
-                "Procurement decision recorded",
-                "Purchase request PR-" + String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
-                        " was " + decision.toLowerCase(Locale.ROOT) +
-                        " by Procurement.",
-                "APPROVAL",
-                "DEPARTMENT_REQUESTS",
-                request.getRequestId()
-        );
+
+            notificationService.notifyDepartmentManagers(
+                    request.getDepartment(),
+                    "Procurement decision recorded",
+                    "Purchase request PR-" +
+                            String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
+                            " was " + decision.toLowerCase(Locale.ROOT) +
+                            " by Procurement.",
+                    "APPROVAL",
+                    "DEPARTMENT_REQUESTS",
+                    request.getRequestId()
+            );
         }
+
         notificationService.notifyAllAdmins(
                 "Purchase request " + decision.toLowerCase(Locale.ROOT),
-                "Purchase request PR-" + String.format(java.util.Locale.ROOT, "%04d", request.getRequestNumber()) +
+                "Purchase request PR-" +
+                        String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
                         " from " + request.getDepartment() +
                         " was " + decision.toLowerCase(Locale.ROOT) +
                         " by " + approver.getFullName() +
@@ -204,8 +229,14 @@ public class ApprovalService {
                 "PURCHASE_REQUESTS",
                 request.getRequestId()
         );
-        if ("PROCUREMENT_MANAGER".equals(role) && "APPROVED".equals(decision)) {
-            automaticProcurementService.sourceAndCreateOrder(request.getRequestId(), approver.getEmail());
+
+        if ("PROCUREMENT_MANAGER".equals(role)
+                && "APPROVED".equals(decision)) {
+
+            automaticProcurementService.sourceAndCreateOrder(
+                    request.getRequestId(),
+                    approver.getEmail()
+            );
         }
 
         return savedApproval;
@@ -248,8 +279,6 @@ public class ApprovalService {
 
         } else if ("PROCUREMENT_MANAGER".equals(role)) {
 
-            // The Procurement Manager can view requests that reached
-            // the procurement stage, including completed decisions.
             allowed = "PROCUREMENT_MANAGER".equals(
                     request.getApprovalStage());
 

@@ -33,6 +33,8 @@ public class PurchaseOrderService {
     private final AutomaticProcurementService automaticProcurementService;
     private final SupplierPaymentRepository paymentRepository;
     private final ProcurementBudgetService budgetService;
+    private final SupplierProductRepository supplierProductRepository;
+
     public PurchaseOrderService(PurchaseOrderRepository poRepository,
             PurchaseOrderHistoryRepository historyRepository,
             PurchaseRequestRepository requestRepository,
@@ -42,7 +44,8 @@ public class PurchaseOrderService {
             NotificationService notificationService,
             AutomaticProcurementService automaticProcurementService,
             SupplierPaymentRepository paymentRepository,
-            ProcurementBudgetService budgetService) {
+            ProcurementBudgetService budgetService,
+            SupplierProductRepository supplierProductRepository) {
         this.poRepository = poRepository;
         this.historyRepository = historyRepository;
         this.requestRepository = requestRepository;
@@ -53,6 +56,7 @@ public class PurchaseOrderService {
         this.automaticProcurementService = automaticProcurementService;
         this.paymentRepository = paymentRepository;
         this.budgetService = budgetService;
+        this.supplierProductRepository = supplierProductRepository;
     }
 
     @Transactional
@@ -89,7 +93,43 @@ public class PurchaseOrderService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Assign an active supplier before generating the purchase order"));
 
-        BigDecimal total = request.getEstimatedPrice().multiply(BigDecimal.valueOf(request.getQuantity()));
+        SupplierProduct catalogueCandidate = supplierProductRepository.findAll().stream()
+            .filter(p -> p.getSupplier() != null
+                && p.getSupplier().getSupplierId().equals(
+                    assignment.getSupplier().getSupplierId()))
+            .filter(SupplierProduct::isActive)
+            .filter(p -> p.getAvailableQuantity() != null
+                && p.getAvailableQuantity() >= request.getQuantity())
+            .filter(p -> p.getUnitPrice() != null
+                && p.getUnitPrice().signum() > 0)
+            .filter(p -> p.getProductName() != null
+                && request.getItemName() != null
+                && p.getProductName().trim().equalsIgnoreCase(
+                    request.getItemName().trim()))
+            .filter(p -> p.getCategory() != null
+                && request.getCategory() != null
+                && p.getCategory().trim().equalsIgnoreCase(
+                    request.getCategory().trim()))
+            .findFirst()
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "The assigned supplier does not have an active matching catalogue product with sufficient stock. Update the supplier catalogue or assign an eligible supplier before generating the PO."));
+
+        SupplierProduct catalogueProduct = supplierProductRepository.findByIdForUpdate(catalogueCandidate.getProductId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Supplier catalogue product is no longer available."));
+        if (!catalogueProduct.isActive() || catalogueProduct.getAvailableQuantity() == null
+                || catalogueProduct.getAvailableQuantity() < request.getQuantity()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Supplier stock changed before the PO could be generated. Refresh the supplier catalogue and try again.");
+        }
+
+        if (!"ACTIVE".equalsIgnoreCase(catalogueProduct.getSupplier().getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "The assigned supplier is not active and cannot receive a purchase order");
+        }
+
+        BigDecimal total = catalogueProduct.getUnitPrice()
+            .multiply(BigDecimal.valueOf(request.getQuantity()));
         if (!budgetService.canReserve(total)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The procurement budget is not configured or does not have sufficient remaining funds. Ask Admin to review the budget.");
         }
@@ -104,7 +144,20 @@ public class PurchaseOrderService {
         po = poRepository.saveAndFlush(po);
         po.setPoNumber(String.format(Locale.ROOT, "PO-%d-%06d", Year.now().getValue(), po.getPurchaseOrderId()));
         po = poRepository.save(po);
-        recordHistory(po, "GENERATED", "Purchase order generated", actor.getEmail());
+
+        // Reserve the catalogue stock only after the PO is persisted; the
+        // surrounding transaction rolls both changes back if any later step fails.
+        catalogueProduct.setAvailableQuantity(
+            catalogueProduct.getAvailableQuantity() - request.getQuantity());
+        supplierProductRepository.saveAndFlush(catalogueProduct);
+        notificationService.notifyAllAdmins(
+            "Supplier stock reserved",
+            catalogueProduct.getProductName() + " stock at " + catalogueProduct.getSupplier().getSupplierName()
+                + " decreased by " + request.getQuantity() + " units for PO " + po.getPoNumber()
+                + ". Remaining stock: " + catalogueProduct.getAvailableQuantity() + ".",
+            "STOCK", "SUPPLIERS", catalogueProduct.getSupplier().getSupplierId());
+
+        recordHistory(po, "GENERATED", "Purchase order generated using the assigned supplier's catalogue price", actor.getEmail());
         User supplierUser = userRepository.findBySupplierId(assignment.getSupplier().getSupplierId()).orElse(null);
         if (supplierUser != null) {
             notificationService.notifyUser(supplierUser.getUserId(), "New purchase order waiting",
@@ -113,36 +166,35 @@ public class PurchaseOrderService {
                 "PURCHASE_ORDER", "SUPPLIER_ORDERS", po.getPurchaseOrderId());
         }
         notificationService.notifyEmail(
-        request.getRequesterEmail(),
-        "Purchase order generated",
-        "Purchase order " + po.getPoNumber() + " is available for request PR-" +
+            request.getRequesterEmail(),
+            "Purchase order generated",
+            "Purchase order " + po.getPoNumber() + " is available for request PR-" +
                 String.format(Locale.ROOT, "%04d", request.getRequestNumber()) + ".",
-        "PURCHASE_ORDER",
-        "TRACK_REQUESTS",
-        request.getRequestId()
+            "PURCHASE_ORDER",
+            "TRACK_REQUESTS",
+            request.getRequestId()
         );
 
         notificationService.notifyDepartmentManagers(
-                request.getDepartment(),
-                "Purchase order generated",
-                "Purchase order " + po.getPoNumber() + " is available for request PR-" +
-                        String.format(Locale.ROOT, "%04d", request.getRequestNumber()) + ".",
-                "PURCHASE_ORDER",
-                "DEPARTMENT_REQUESTS",
-                request.getRequestId()
+            request.getDepartment(),
+            "Purchase order generated",
+            "Purchase order " + po.getPoNumber() + " is available for request PR-" +
+                String.format(Locale.ROOT, "%04d", request.getRequestNumber()) + ".",
+            "PURCHASE_ORDER",
+            "DEPARTMENT_REQUESTS",
+            request.getRequestId()
         );
         notificationService.notifyAllAdmins(
-                "Purchase order generated",
-                "Purchase order " + po.getPoNumber() +
-                        " was generated for request PR-" +
-                        String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
-                        " from " + request.getDepartment() + ".",
-                "PURCHASE_ORDER",
-                "PURCHASE_ORDERS",
-                request.getRequestId()
+            "Purchase order generated",
+            "Purchase order " + po.getPoNumber() +
+                " was generated for request PR-" +
+                String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
+                " from " + request.getDepartment() + ".",
+            "PURCHASE_ORDER",
+            "PURCHASE_ORDERS",
+            request.getRequestId()
         );
         return toResponse(po);
-        
     }
 
     @Transactional(readOnly = true)
@@ -230,12 +282,16 @@ public class PurchaseOrderService {
             ? "Purchase order " + po.getPoNumber() + " was rejected by the previous supplier. A new supplier has been selected."
             : "Purchase order " + po.getPoNumber() + " is now " + next.toLowerCase(Locale.ROOT).replace('_', ' ')) +
             " (Request PR-" + String.format(Locale.ROOT, "%04d", request.getRequestNumber()) + ").";
-        // Procurement Managers must be informed about every supplier response,
-        // including acceptance and dispatch, not only delivery/rejection events.
-        if ("SUPPLIER".equals(actor.getRole()) || "DELIVERED".equals(next)) {
+
+        // Do not send a second generic rejection notification to PMs.
+        // tryNextSupplier() sends either the simple supplier-assigned update
+        // or the no-eligible-supplier escalation.
+        if (("SUPPLIER".equals(actor.getRole()) && !"REJECTED".equals(next))
+                || "DELIVERED".equals(next)) {
             notificationService.notifyAllProcurementManagers("Purchase order " + next.toLowerCase(Locale.ROOT), message,
                 "PURCHASE_ORDER", "PROCUREMENT_ORDERS", request.getRequestId());
         }
+
         // Keep requester and department stakeholders informed about supplier progress.
         if ("SUPPLIER".equals(actor.getRole()) || "DELIVERY_REPORTED".equals(next) || "REJECTED".equals(next)) {
             notificationService.notifyEmail(request.getRequesterEmail(), "Purchase order updated", message,
@@ -320,7 +376,6 @@ public class PurchaseOrderService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    
     private PurchaseOrderResponse toResponse(PurchaseOrder po) {
         PurchaseRequest request = po.getPurchaseRequest();
         Supplier supplier = po.getSupplierAssignment().getSupplier();
@@ -355,5 +410,4 @@ public class PurchaseOrderService {
             paymentRepository.findByPurchaseOrder_PurchaseOrderId(po.getPurchaseOrderId()).map(SupplierPayment::getConfirmedAt).orElse(null)
         );
     }
-
 }

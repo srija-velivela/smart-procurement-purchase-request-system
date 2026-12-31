@@ -1,10 +1,8 @@
-
 package com.team4.procurement.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Year;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -187,6 +185,11 @@ public class AutomaticProcurementService {
         po = poRepository.saveAndFlush(po);
 
         reserveStock(selected, request.getQuantity());
+        notificationService.notifyAllAdmins(
+            "Supplier stock reserved",
+            selected.getProductName() + " stock at " + selected.getSupplier().getSupplierName()
+                + " decreased by " + request.getQuantity() + " units for PO " + po.getPoNumber() + ".",
+            "STOCK", "SUPPLIERS", selected.getSupplier().getSupplierId());
 
         recordHistory(
             po,
@@ -210,36 +213,56 @@ public class AutomaticProcurementService {
             .findByPurchaseRequest_RequestIdOrderByAssignedAtDesc(request.getRequestId())
             .forEach(a -> excludedSupplierIds.add(a.getSupplier().getSupplierId()));
 
+        SupplierAssignment previous = po.getSupplierAssignment();
         SupplierProduct next = selectBestProduct(request, excludedSupplierIds);
 
         if (next == null) {
+            restoreReservedStock(previous.getSupplier(), request);
             request.setSourcingStatus("REVIEW_REQUIRED");
             requestRepository.save(request);
 
             notifyAllProcurementManagers(
-                "No alternate supplier available",
-                "Supplier rejection for PO " + po.getPoNumber() +
-                    " could not be resolved within the request's delivery deadline. Please review the request.",
+                "No supplier matching the request requirements is available",
+                "Purchase order " + po.getPoNumber() +
+                    " for request PR-" +
+                    String.format(Locale.ROOT, "%04d", request.getRequestNumber()) +
+                    " was rejected. No other active supplier currently meets the product, stock, price and delivery requirements. Please review and arrange sourcing manually.",
                 request.getRequestId());
 
             return false;
         }
 
-        SupplierAssignment previous = po.getSupplierAssignment();
+        restoreReservedStock(previous.getSupplier(), request);
 
-        productRepository.findAll().stream()
-            .filter(p -> p.getSupplier().getSupplierId()
-                .equals(previous.getSupplier().getSupplierId()))
-            .filter(p -> same(p.getProductName(), request.getItemName())
-                && same(p.getCategory(), request.getCategory()))
-            .findFirst()
-            .ifPresent(p -> {
-                p.setAvailableQuantity(
-                    p.getAvailableQuantity() + request.getQuantity());
-                productRepository.save(p);
-            });
+        BigDecimal replacementTotal = next.getUnitPrice()
+            .multiply(BigDecimal.valueOf(request.getQuantity()));
+        BigDecimal increase = replacementTotal.subtract(po.getTotalAmount());
+        if (increase.signum() > 0 && !budgetService.canReserve(increase)) {
+            request.setSourcingStatus("BUDGET_REVIEW_REQUIRED");
+            requestRepository.save(request);
+            notifyAllProcurementManagers(
+                "Replacement supplier requires budget review",
+                "Supplier " + next.getSupplier().getSupplierName() +
+                    " is available for PO " + po.getPoNumber() +
+                    ", but its catalogue price increases the PO total to ₹" +
+                    replacementTotal +
+                    ". The additional amount cannot be covered by the remaining procurement budget. Please review the budget before proceeding.",
+                request.getRequestId());
+            notificationService.notifyAllAdmins(
+                "Replacement supplier requires budget review",
+                "PO " + po.getPoNumber() +
+                    " requires an additional ₹" + increase +
+                    " to use the next eligible supplier. Please review the procurement budget.",
+                "BUDGET", "DASHBOARD", request.getRequestId());
+            return false;
+        }
 
         reserveStock(next, request.getQuantity());
+        notificationService.notifyAllAdmins(
+            "Replacement supplier stock reserved",
+            next.getProductName() + " stock at " + next.getSupplier().getSupplierName()
+                + " decreased by " + request.getQuantity() + " units for replacement PO " + po.getPoNumber() + ".",
+            "STOCK", "SUPPLIERS", next.getSupplier().getSupplierId());
 
         previous.setActive(false);
         assignmentRepository.save(previous);
@@ -248,6 +271,7 @@ public class AutomaticProcurementService {
             createAssignment(request, next.getSupplier(), "SYSTEM");
 
         po.setSupplierAssignment(replacement);
+        po.setTotalAmount(replacementTotal);
         po.setStatus("GENERATED");
 
         po.setExpectedDeliveryDate(
@@ -279,7 +303,7 @@ public class AutomaticProcurementService {
         notifySupplier(next.getSupplier(), request, po);
 
         notifyAllProcurementManagers(
-            "Alternate supplier assigned",
+            "Supplier assigned",
             "PO " + po.getPoNumber() + " is now assigned to " +
                 next.getSupplier().getSupplierName() + ".",
             request.getRequestId());
@@ -288,9 +312,11 @@ public class AutomaticProcurementService {
     }
 
     /**
-     * Selects the best eligible supplier product.
-     * Reviews are used only as a tie-breaker when all close contenders
-     * have reviews. Suppliers without reviews are never penalised.
+     * Selects the lowest-priced eligible catalogue offer first.
+     * Delivery speed, supplier reliability and product reviews are used only
+     * when the preceding criterion is tied. A supplier without review history
+     * is not penalised: ratings are considered only when every remaining
+     * tied supplier has at least one review for this product.
      */
     private SupplierProduct selectBestProduct(
             PurchaseRequest request,
@@ -320,154 +346,131 @@ public class AutomaticProcurementService {
             return null;
         }
 
+        // 1. Always choose the lowest catalogue unit price.
         BigDecimal lowestPrice = eligible.stream()
             .map(SupplierProduct::getUnitPrice)
             .min(BigDecimal::compareTo)
             .orElseThrow();
 
-        int fastestDays = eligible.stream()
+        List<SupplierProduct> contenders = eligible.stream()
+            .filter(p -> p.getUnitPrice().compareTo(lowestPrice) == 0)
+            .toList();
+
+        // 2. If prices tie, prefer the faster delivery estimate.
+        int fastestDays = contenders.stream()
             .mapToInt(SupplierProduct::getEstimatedDeliveryDays)
             .min()
             .orElseThrow();
 
-        List<PurchaseOrder> allOrders = poRepository.findAll();
-        List<SupplierProductReview> allReviews = reviewRepository.findAll();
-
-        List<ScoredProduct> scored = new ArrayList<>();
-
-        for (SupplierProduct product : eligible) {
-
-            List<PurchaseOrder> supplierOrders = allOrders.stream()
-                .filter(po -> po.getSupplierAssignment() != null
-                    && po.getSupplierAssignment().getSupplier() != null)
-                .filter(po -> po.getSupplierAssignment().getSupplier()
-                    .getSupplierId().equals(
-                        product.getSupplier().getSupplierId()))
-                .toList();
-
-            double priceScore =
-                ratio(lowestPrice, product.getUnitPrice());
-
-            long deliveredWithDate = supplierOrders.stream()
-                .filter(po -> po.getDeliveredAt() != null
-                    && po.getExpectedDeliveryDate() != null)
-                .count();
-
-            long onTime = supplierOrders.stream()
-                .filter(po -> po.getDeliveredAt() != null
-                    && po.getExpectedDeliveryDate() != null)
-                .filter(po -> !po.getDeliveredAt().toLocalDate()
-                    .isAfter(po.getExpectedDeliveryDate()))
-                .count();
-
-            List<PurchaseOrder> decidedOrders = supplierOrders.stream()
-                .filter(po -> List.of(
-                    "ACKNOWLEDGED",
-                    "SHIPPED",
-                    "DELIVERY_REPORTED",
-                    "DELIVERED",
-                    "COMPLETED",
-                    "REJECTED"
-                ).contains(po.getStatus().toUpperCase(Locale.ROOT)))
-                .toList();
-
-            long acceptedOrders = decidedOrders.stream()
-                .filter(po -> !"REJECTED".equalsIgnoreCase(po.getStatus()))
-                .count();
-
-            // Price contributes 35%.
-            double weighted = priceScore * 35.0;
-            double availableWeight = 35.0;
-
-            // Delivery contributes 20%.
-            if (deliveredWithDate > 0) {
-                double deliveryScore =
-                    100.0 * onTime / deliveredWithDate;
-
-                weighted += deliveryScore * 20.0;
-                availableWeight += 20.0;
-            } else {
-                double deliveryScore =
-                    100.0 * fastestDays /
-                        product.getEstimatedDeliveryDays();
-
-                weighted += deliveryScore * 20.0;
-                availableWeight += 20.0;
-            }
-
-            // Reliability contributes 20% when order history exists.
-            if (!decidedOrders.isEmpty()) {
-                double reliabilityScore =
-                    100.0 * acceptedOrders / decidedOrders.size();
-
-                weighted += reliabilityScore * 20.0;
-                availableWeight += 20.0;
-            }
-
-            double operationalScore = weighted / availableWeight;
-
-            List<SupplierProductReview> productReviews = allReviews.stream()
-                .filter(r -> r.getSupplier().getSupplierId()
-                    .equals(product.getSupplier().getSupplierId()))
-                .filter(r -> same(
-                    r.getProductName(), product.getProductName()))
-                .toList();
-
-            double averageRating = productReviews.stream()
-                .mapToInt(SupplierProductReview::getRating)
-                .average()
-                .orElse(0.0);
-
-            scored.add(new ScoredProduct(
-                product,
-                operationalScore,
-                productReviews.size(),
-                averageRating));
-        }
-
-        double highestScore = scored.stream()
-            .mapToDouble(ScoredProduct::score)
-            .max()
-            .orElseThrow();
-
-        // Operational scores within 2 points are considered close.
-        List<ScoredProduct> contenders = scored.stream()
-            .filter(s -> highestScore - s.score() <= 2.0)
+        contenders = contenders.stream()
+            .filter(p -> p.getEstimatedDeliveryDays() == fastestDays)
             .toList();
 
-        // Ratings are used only if every close contender has reviews.
-        boolean allHaveReviews = contenders.stream()
-            .allMatch(s -> s.reviewCount() > 0);
+        // 3. If price and delivery both tie, use reliability only when every
+        // contender has historical supplier decisions. Unknown history is
+        // therefore not treated as a poor reliability score.
+        List<PurchaseOrder> allOrders = poRepository.findAll();
+        boolean allHaveOrderHistory = contenders.stream()
+            .allMatch(p -> hasSupplierDecisionHistory(p, allOrders));
 
-        Comparator<ScoredProduct> selectionComparator;
+        if (allHaveOrderHistory && contenders.size() > 1) {
+            double bestReliability = contenders.stream()
+                .mapToDouble(p -> supplierReliability(p, allOrders))
+                .max()
+                .orElse(0.0);
 
-        if (allHaveReviews) {
-            selectionComparator = Comparator
-                .comparingDouble(ScoredProduct::averageRating)
-                .thenComparingDouble(ScoredProduct::score)
-                .thenComparing(
-                    s -> s.product().getUnitPrice(),
-                    Comparator.reverseOrder())
-                .thenComparing(
-                    s -> s.product().getEstimatedDeliveryDays(),
-                    Comparator.reverseOrder());
-        } else {
-            // No-review suppliers are not disadvantaged.
-            // Operational performance decides this selection.
-            selectionComparator = Comparator
-                .comparingDouble(ScoredProduct::score)
-                .thenComparing(
-                    s -> s.product().getUnitPrice(),
-                    Comparator.reverseOrder())
-                .thenComparing(
-                    s -> s.product().getEstimatedDeliveryDays(),
-                    Comparator.reverseOrder());
+            contenders = contenders.stream()
+                .filter(p -> Double.compare(
+                    supplierReliability(p, allOrders), bestReliability) == 0)
+                .toList();
         }
 
+        // 4. Product ratings are the final tie-breaker, and only when every
+        // remaining contender has at least one review for this product.
+        if (contenders.size() > 1) {
+            List<SupplierProductReview> allReviews = reviewRepository.findAll();
+            boolean allHaveReviews = contenders.stream()
+                .allMatch(p -> productReviewCount(p, allReviews) > 0);
+
+            if (allHaveReviews) {
+                double bestRating = contenders.stream()
+                    .mapToDouble(p -> productAverageRating(p, allReviews))
+                    .max()
+                    .orElse(0.0);
+
+                contenders = contenders.stream()
+                    .filter(p -> Double.compare(
+                        productAverageRating(p, allReviews), bestRating) == 0)
+                    .toList();
+            }
+        }
+
+        // Stable final tie-breaker so the result does not depend on DB row order.
         return contenders.stream()
-            .max(selectionComparator)
-            .orElseThrow()
-            .product();
+            .min(Comparator.comparing(
+                p -> p.getSupplier().getSupplierId()))
+            .orElseThrow();
+    }
+
+    private boolean hasSupplierDecisionHistory(
+            SupplierProduct product,
+            List<PurchaseOrder> allOrders) {
+        return allOrders.stream()
+            .filter(po -> po.getSupplierAssignment() != null
+                && po.getSupplierAssignment().getSupplier() != null)
+            .filter(po -> po.getSupplierAssignment().getSupplier()
+                .getSupplierId().equals(product.getSupplier().getSupplierId()))
+            .anyMatch(po -> List.of(
+                "ACKNOWLEDGED", "SHIPPED", "DELIVERY_REPORTED",
+                "DELIVERED", "COMPLETED", "REJECTED"
+            ).contains(po.getStatus().toUpperCase(Locale.ROOT)));
+    }
+
+    private double supplierReliability(
+            SupplierProduct product,
+            List<PurchaseOrder> allOrders) {
+        List<PurchaseOrder> decidedOrders = allOrders.stream()
+            .filter(po -> po.getSupplierAssignment() != null
+                && po.getSupplierAssignment().getSupplier() != null)
+            .filter(po -> po.getSupplierAssignment().getSupplier()
+                .getSupplierId().equals(product.getSupplier().getSupplierId()))
+            .filter(po -> List.of(
+                "ACKNOWLEDGED", "SHIPPED", "DELIVERY_REPORTED",
+                "DELIVERED", "COMPLETED", "REJECTED"
+            ).contains(po.getStatus().toUpperCase(Locale.ROOT)))
+            .toList();
+
+        if (decidedOrders.isEmpty()) {
+            return 0.0;
+        }
+
+        long acceptedOrders = decidedOrders.stream()
+            .filter(po -> !"REJECTED".equalsIgnoreCase(po.getStatus()))
+            .count();
+
+        return 100.0 * acceptedOrders / decidedOrders.size();
+    }
+
+    private long productReviewCount(
+            SupplierProduct product,
+            List<SupplierProductReview> allReviews) {
+        return allReviews.stream()
+            .filter(r -> r.getSupplier().getSupplierId()
+                .equals(product.getSupplier().getSupplierId()))
+            .filter(r -> same(r.getProductName(), product.getProductName()))
+            .count();
+    }
+
+    private double productAverageRating(
+            SupplierProduct product,
+            List<SupplierProductReview> allReviews) {
+        return allReviews.stream()
+            .filter(r -> r.getSupplier().getSupplierId()
+                .equals(product.getSupplier().getSupplierId()))
+            .filter(r -> same(r.getProductName(), product.getProductName()))
+            .mapToInt(SupplierProductReview::getRating)
+            .average()
+            .orElse(0.0);
     }
 
     /** True when a matching active, stocked catalogue offer exists but misses the deadline. */
@@ -495,17 +498,38 @@ public class AutomaticProcurementService {
                     .isAfter(request.getRequiredDeliveryDate()));
     }
 
-    private void reserveStock(SupplierProduct product, int quantity) {
-        if (product.getAvailableQuantity() < quantity) {
+    private void reserveStock(SupplierProduct selected, int quantity) {
+        SupplierProduct product = productRepository.findByIdForUpdate(selected.getProductId())
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.CONFLICT, "Supplier catalogue product is no longer available."));
+        if (!product.isActive() || product.getAvailableQuantity() == null
+                || product.getAvailableQuantity() < quantity) {
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
                 "Supplier availability changed. Please retry supplier selection.");
         }
+        product.setAvailableQuantity(product.getAvailableQuantity() - quantity);
+        productRepository.saveAndFlush(product);
+    }
 
-        product.setAvailableQuantity(
-            product.getAvailableQuantity() - quantity);
-
-        productRepository.save(product);
+    private void restoreReservedStock(Supplier supplier, PurchaseRequest request) {
+        productRepository.findAll().stream()
+            .filter(p -> p.getSupplier() != null && p.getSupplier().getSupplierId().equals(supplier.getSupplierId()))
+            .filter(p -> same(p.getProductName(), request.getItemName())
+                && same(p.getCategory(), request.getCategory()))
+            .findFirst()
+            .ifPresent(p -> {
+                SupplierProduct locked = productRepository.findByIdForUpdate(p.getProductId()).orElse(null);
+                if (locked != null) {
+                    locked.setAvailableQuantity(locked.getAvailableQuantity() + request.getQuantity());
+                    productRepository.saveAndFlush(locked);
+                    notificationService.notifyAllAdmins(
+                        "Supplier stock restored",
+                        locked.getProductName() + " stock at " + supplier.getSupplierName()
+                            + " restored by " + request.getQuantity() + " units after the supplier allocation was released.",
+                        "STOCK", "SUPPLIERS", supplier.getSupplierId());
+                }
+            });
     }
 
     private SupplierAssignment createAssignment(
@@ -647,20 +671,8 @@ public class AutomaticProcurementService {
             && left.trim().equalsIgnoreCase(right.trim());
     }
 
-    private double ratio(BigDecimal lowest, BigDecimal value) {
-        return lowest.multiply(BigDecimal.valueOf(100))
-            .divide(value, 4, java.math.RoundingMode.HALF_UP)
-            .doubleValue();
-    }
-
     private String safe(String value) {
         return value == null ? "Not provided" : value.trim();
     }
 
-    private record ScoredProduct(
-        SupplierProduct product,
-        double score,
-        long reviewCount,
-        double averageRating
-    ) { }
 }

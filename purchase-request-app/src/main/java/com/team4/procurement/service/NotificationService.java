@@ -43,6 +43,18 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
+    public List<NotificationResponse> getAdminActivityHistory(Authentication authentication) {
+        User user = getActiveUser(authentication);
+        if (!"ADMIN".equalsIgnoreCase(user.getRole())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                "Only Admin can view the activity log");
+        }
+        return notificationRepository
+            .findByRecipient_UserIdOrderByCreatedAtDesc(user.getUserId())
+            .stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
     public long getUnreadCount(Authentication authentication) {
         User user = getActiveUser(authentication);
 

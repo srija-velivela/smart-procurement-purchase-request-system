@@ -8,6 +8,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.team4.procurement.dto.NotificationResponse;
+import com.team4.procurement.dto.ActionRequiredResponse;
+import com.team4.procurement.service.ActionRequiredService;
 import com.team4.procurement.service.NotificationService;
 
 @RestController
@@ -15,16 +17,25 @@ import com.team4.procurement.service.NotificationService;
 public class NotificationController {
 
     private final NotificationService notificationService;
+    private final ActionRequiredService actionRequiredService;
 
     public NotificationController(
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            ActionRequiredService actionRequiredService) {
         this.notificationService = notificationService;
+        this.actionRequiredService = actionRequiredService;
     }
 
     @GetMapping
     public List<NotificationResponse> getNotifications(
             Authentication authentication) {
         return notificationService.getMyNotifications(authentication);
+    }
+
+    @GetMapping("/action-required")
+    public List<ActionRequiredResponse> getActionRequired(
+            Authentication authentication) {
+        return actionRequiredService.getMyActions(authentication);
     }
 
     @GetMapping("/unread-count")

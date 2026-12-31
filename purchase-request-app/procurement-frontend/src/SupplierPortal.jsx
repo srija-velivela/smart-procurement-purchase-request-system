@@ -18,6 +18,12 @@ export default function SupplierPortal({ authHeader, currentUser, activePage, se
   const [rejectingId, setRejectingId] = useState(null)
   const [rejectionReason, setRejectionReason] = useState('')
   const [shipmentNotes, setShipmentNotes] = useState({})
+  const [receipt, setReceipt] = useState(null)
+  const [receiptLoading, setReceiptLoading] = useState(false)
+  const [supportQueries, setSupportQueries] = useState([])
+  const [supportForm, setSupportForm] = useState({ subject: '', category: 'GENERAL', description: '' })
+  const [supportLoading, setSupportLoading] = useState(false)
+  const [supportSubmitting, setSupportSubmitting] = useState(false)
 
   const request = useCallback(async (url, options = {}) => {
     const response = await fetch(url, {
@@ -58,6 +64,58 @@ export default function SupplierPortal({ authHeader, currentUser, activePage, se
   }, [request])
 
   useEffect(() => { loadPortal() }, [loadPortal])
+
+  // Keep the supplier catalogue current while it is open so reserved stock is visible
+  // without requiring the supplier to leave the page and sign in again.
+  useEffect(() => {
+    if (activePage !== 'Product Catalogue') return undefined
+    let mounted = true
+    const refreshProducts = async () => {
+      try {
+        const data = await request('/api/supplier-portal/products')
+        if (mounted) setProducts(Array.isArray(data) ? data : [])
+      } catch (err) {
+        if (mounted) setError(err.message || 'Unable to refresh supplier stock.')
+      }
+    }
+    refreshProducts()
+    const intervalId = window.setInterval(refreshProducts, 10000)
+    return () => { mounted = false; window.clearInterval(intervalId) }
+  }, [activePage, request])
+
+  const loadSupportQueries = useCallback(async () => {
+    setSupportLoading(true)
+    try {
+      const data = await request('/api/support-queries')
+      setSupportQueries(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setError(err.message || 'Unable to load your help requests.')
+    } finally {
+      setSupportLoading(false)
+    }
+  }, [request])
+
+  useEffect(() => {
+    if (activePage === 'Help') loadSupportQueries()
+  }, [activePage, loadSupportQueries])
+
+  async function submitSupportQuery(event) {
+    event.preventDefault()
+    setSupportSubmitting(true); setError(''); setMessage('')
+    try {
+      await request('/api/support-queries', {
+        method: 'POST',
+        body: JSON.stringify(supportForm)
+      })
+      setSupportForm({ subject: '', category: 'GENERAL', description: '' })
+      setMessage('Your help request has been submitted to Admin.')
+      await loadSupportQueries()
+    } catch (err) {
+      setError(err.message || 'Unable to submit your help request.')
+    } finally {
+      setSupportSubmitting(false)
+    }
+  }
 
   async function saveProduct(event) {
     event.preventDefault()
@@ -104,6 +162,26 @@ export default function SupplierPortal({ authHeader, currentUser, activePage, se
       setMessage(`${order.poNumber} updated to ${status.replaceAll('_', ' ').toLowerCase()}.`)
       await loadPortal()
     } catch (err) { setError(err.message) }
+  }
+
+  async function openPaymentReceipt(order) {
+    setReceiptLoading(true); setError('')
+    try {
+      const payment = await request(`/api/purchase-orders/${order.purchaseOrderId}/payment`)
+      if (!payment) throw new Error('Payment receipt is not available yet.')
+      setReceipt({ order, payment })
+    } catch (err) { setError(err.message || 'Unable to load payment receipt.') }
+    finally { setReceiptLoading(false) }
+  }
+
+  async function confirmPaymentReceipt() {
+    if (!receipt) return
+    try {
+      await request(`/api/purchase-orders/${receipt.order.purchaseOrderId}/payment/confirm`, { method: 'POST', body: JSON.stringify({ comments: 'Supplier confirmed receipt of payment.' }) })
+      setMessage('Payment receipt confirmed. The purchase order is now placed.')
+      setReceipt(null)
+      await loadPortal()
+    } catch (err) { setError(err.message || 'Unable to confirm payment receipt.') }
   }
 
   const activeProducts = products.filter(product => product.active)
@@ -165,15 +243,61 @@ export default function SupplierPortal({ authHeader, currentUser, activePage, se
               <div className="supplier-order-details"><span><small>Requester</small><strong>{order.requesterName || '—'}</strong></span><span><small>Order value</small><strong>₹{Number(order.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span><span><small>Expected delivery</small><strong>{order.expectedDeliveryDate || 'Not specified'}</strong></span><span><small>Placed</small><strong>{order.orderPlacedAt ? new Date(order.orderPlacedAt).toLocaleDateString('en-IN') : '—'}</strong></span></div>
               {['GENERATED','ACKNOWLEDGED','PLACED','SHIPPED'].includes(order.status) && <div className="supplier-order-actions">
                 {order.status === 'GENERATED' && <><button className="primary-button" onClick={() => updateOrder(order, 'ACKNOWLEDGED', 'Purchase order accepted by supplier.')}>Accept Order</button><button className="danger-button" onClick={() => { setRejectingId(order.purchaseOrderId); setRejectionReason('') }}>Reject Order</button></>}
-                {order.status === 'ACKNOWLEDGED' && order.paymentStatus === 'INITIATED' && <button className="primary-button" onClick={async () => { try { await request(`/api/purchase-orders/${order.purchaseOrderId}/payment/confirm`, { method: 'POST', body: JSON.stringify({ comments: 'Supplier confirmed receipt of payment.' }) }); setMessage('Payment receipt confirmed. The purchase order is now placed.'); await loadPortal() } catch (err) { setError(err.message) } }}>Confirm Payment Received</button>}
+                {order.status === 'ACKNOWLEDGED' && order.paymentStatus === 'INITIATED' && <button className="primary-button" onClick={() => openPaymentReceipt(order)}>{receiptLoading ? 'Loading receipt...' : 'View Payment Receipt'}</button>}
                 {order.status === 'PLACED' && <><input placeholder="Dispatch / tracking details (optional)" value={shipmentNotes[order.purchaseOrderId] || ''} onChange={e => setShipmentNotes({ ...shipmentNotes, [order.purchaseOrderId]: e.target.value })} /><button className="primary-button" onClick={() => updateOrder(order, 'SHIPPED', shipmentNotes[order.purchaseOrderId] || 'Shipment dispatched by supplier.')}>Mark as Shipped</button></>}
                 {order.status === 'SHIPPED' && <><input placeholder="Delivery confirmation / notes" value={shipmentNotes[order.purchaseOrderId] || ''} onChange={e => setShipmentNotes({ ...shipmentNotes, [order.purchaseOrderId]: e.target.value })} /><button className="primary-button" onClick={() => updateOrder(order, 'DELIVERY_REPORTED', shipmentNotes[order.purchaseOrderId] || 'Supplier reported delivery.')}>Report Delivered</button></>}
               </div>}
               {order.status === 'ACKNOWLEDGED' && order.paymentStatus === 'NOT_INITIATED' && <p className="form-hint">Your acceptance is recorded. Payment is awaiting initiation by Procurement.</p>}
-              {order.paymentStatus && order.paymentStatus !== 'NOT_INITIATED' && <p className="form-hint">Payment: {order.paymentStatus.replaceAll('_', ' ')}{order.paymentReference ? ` · Reference: ${order.paymentReference}` : ''}</p>}
+              {order.paymentStatus === 'CONFIRMED' && <p className="form-hint">Payment receipt confirmed.</p>}
               {rejectingId === order.purchaseOrderId && <div className="supplier-reject-panel"><label>Reason for rejecting this purchase order *</label><textarea rows="3" value={rejectionReason} onChange={e => setRejectionReason(e.target.value)} placeholder="Explain why your company cannot fulfil this order." /><div><button className="danger-button" disabled={!rejectionReason.trim()} onClick={() => updateOrder(order, 'REJECTED', rejectionReason.trim())}>Submit Rejection</button><button className="refresh-button" onClick={() => setRejectingId(null)}>Cancel</button></div></div>}
             </article>
           ))}
+        </div>
+      )}
+
+      {receipt && (
+        <div className="po-modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setReceipt(null) }}>
+          <section className="po-generated-modal po-detail-modal" role="dialog" aria-modal="true" aria-labelledby="supplier-receipt-title">
+            <div className="po-modal-header"><div><span className="po-modal-eyebrow">PAYMENT RECEIPT</span><h2 id="supplier-receipt-title">{receipt.payment.poNumber}</h2><p>Payment details shared by the Procurement Manager.</p></div><button type="button" className="po-modal-close" aria-label="Close" onClick={() => setReceipt(null)}>×</button></div>
+            <div className="po-modal-details">
+              <div><span>Supplier</span><strong>{profile?.supplierName || '—'}</strong></div>
+              <div><span>Product</span><strong>{receipt.order.itemName || '—'}</strong></div>
+              <div><span>Quantity</span><strong>{receipt.order.quantity ?? '—'}</strong></div>
+              <div><span>Purchase Order</span><strong>{receipt.payment.poNumber}</strong></div>
+              <div><span>Amount received</span><strong>₹{Number(receipt.payment.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+              <div><span>Payment initiated</span><strong>{receipt.payment.initiatedAt ? new Date(receipt.payment.initiatedAt).toLocaleString('en-IN') : '—'}</strong></div>
+              <div><span>Payment status</span><strong>{receipt.payment.status || 'INITIATED'}</strong></div>
+            </div>
+            <div className="po-modal-actions"><button type="button" className="refresh-button" onClick={() => setReceipt(null)}>Close</button><button type="button" className="primary-button" onClick={confirmPaymentReceipt}>Confirm Payment Received</button></div>
+          </section>
+        </div>
+      )}
+
+      {activePage === 'Help' && (
+        <div className="supplier-help-layout">
+          <form className="content-card supplier-product-form" onSubmit={submitSupportQuery}>
+            <div className="card-heading"><div><h3>Contact Admin</h3><p>Submit a question or report an issue with your supplier account or orders.</p></div></div>
+            <label>Subject *</label>
+            <input required maxLength="150" value={supportForm.subject} onChange={e => setSupportForm({ ...supportForm, subject: e.target.value })} placeholder="Briefly describe your issue" />
+            <label>Category *</label>
+            <select required value={supportForm.category} onChange={e => setSupportForm({ ...supportForm, category: e.target.value })}>
+              <option value="GENERAL">General</option><option value="ACCOUNT">Account</option><option value="PRODUCT_CATALOGUE">Product Catalogue</option><option value="PURCHASE_ORDER">Purchase Order</option><option value="PAYMENT">Payment</option><option value="DELIVERY">Delivery</option>
+            </select>
+            <label>Description *</label>
+            <textarea required rows="5" maxLength="3000" value={supportForm.description} onChange={e => setSupportForm({ ...supportForm, description: e.target.value })} placeholder="Explain how we can help" />
+            <button className="primary-button" disabled={supportSubmitting}>{supportSubmitting ? 'Submitting…' : 'Submit Help Request'}</button>
+          </form>
+          <div className="content-card supplier-product-list">
+            <div className="card-heading"><div><h3>Your Help Requests</h3><p>Track Admin responses to your previous queries.</p></div><button type="button" className="refresh-button" onClick={loadSupportQueries}>Refresh</button></div>
+            {supportLoading ? <p className="no-records">Loading help requests…</p> : supportQueries.length === 0 ? <p className="no-records">You haven't submitted any help requests yet.</p> : supportQueries.map(query => (
+              <article className="supplier-order-card" key={query.queryId}>
+                <div className="supplier-order-top"><div><span className="supplier-portal-eyebrow">{query.category?.replaceAll('_', ' ')}</span><h3>{query.subject}</h3><p>Submitted {query.createdAt ? new Date(query.createdAt).toLocaleString('en-IN') : '—'}</p></div><span className={`request-status ${query.status === 'RESOLVED' ? 'approved' : query.status === 'OPEN' ? 'pending' : 'in-progress'}`}>{query.status?.replaceAll('_', ' ')}</span></div>
+                <p>{query.description}</p>
+                {query.adminResponse && <div className="supplier-workflow-hint"><strong>Admin response</strong><p>{query.adminResponse}</p>{query.updatedAt && <small>Updated {new Date(query.updatedAt).toLocaleString('en-IN')}</small>}</div>}
+                {!query.adminResponse && <p className="form-hint">Waiting for Admin response.</p>}
+              </article>
+            ))}
+          </div>
         </div>
       )}
 

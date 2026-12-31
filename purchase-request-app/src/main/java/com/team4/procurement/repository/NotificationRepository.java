@@ -15,6 +15,8 @@ public interface NotificationRepository
         Long userId
     );
 
+    List<Notification> findByRecipient_UserIdOrderByCreatedAtDesc(Long userId);
+
     List<Notification> findByRecipient_UserIdAndReadAtIsNull(
         Long userId
     );

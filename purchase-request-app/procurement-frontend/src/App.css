@@ -2037,3 +2037,61 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Compact, persistent action-required view inside the notification panel. */
+.notification-view-tabs {
+  display: flex;
+  gap: 5px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #eef0f4;
+  background: #fbfcfb;
+}
+.notification-view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #747d89;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notification-view-tabs button.active {
+  background: #eaf3ef;
+  color: #176b5b;
+}
+.notification-view-tabs button span {
+  min-width: 17px;
+  height: 17px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: #dcebe4;
+  color: #176b5b;
+  font-size: 9px;
+}
+.notification-action-item { align-items: center; }
+.notification-action-marker {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: #d39a37;
+  box-shadow: 0 0 0 3px #fbf3e4;
+}
+.notification-action-item .notification-item-content small {
+  color: #8a7551;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.notification-action-arrow {
+  flex: 0 0 auto;
+  color: #9aa49f;
+  font-size: 22px;
+  line-height: 1;
+}

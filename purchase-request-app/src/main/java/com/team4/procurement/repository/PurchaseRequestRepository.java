@@ -26,7 +26,6 @@ public interface PurchaseRequestRepository extends JpaRepository<PurchaseRequest
     @Query(value = "SELECT * FROM purchase_requests WHERE request_id = :requestId FOR UPDATE", nativeQuery = true)
     Optional<PurchaseRequest> findByIdForUpdate(@Param("requestId") Long requestId);
 
-    // Update reminder tracking without validating unrelated legacy request fields.
     @Modifying
     @Query("""
         UPDATE PurchaseRequest p
@@ -38,5 +37,21 @@ public interface PurchaseRequestRepository extends JpaRepository<PurchaseRequest
             @Param("requestId") Long requestId,
             @Param("reminderAt") LocalDateTime reminderAt,
             @Param("stage") String stage
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE PurchaseRequest p
+        SET p.status = :status,
+            p.approvalStage = :approvalStage,
+            p.updatedAt = :updatedAt
+        WHERE p.requestId = :requestId
+          AND p.status = 'PENDING'
+    """)
+    int updateApprovalStatus(
+            @Param("requestId") Long requestId,
+            @Param("status") String status,
+            @Param("approvalStage") String approvalStage,
+            @Param("updatedAt") LocalDateTime updatedAt
     );
 }
